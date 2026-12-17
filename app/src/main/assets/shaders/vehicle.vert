@@ -18,8 +18,10 @@ layout(std140) uniform SceneUniforms {
 
 uniform mat4 uModel;
 
+out vec3 vLocalPos;
 out vec3 vWorldPos;
 out vec3 vNormal;
+out vec2 vUv;
 out float vEmissiveMask;
 
 vec3 applyTrackCurve(vec3 worldPos) {
@@ -34,8 +36,10 @@ vec3 applyTrackCurve(vec3 worldPos) {
 void main() {
     vec4 world = uModel * vec4(aPos, 1.0);
     vec3 bent = applyTrackCurve(world.xyz);
+    vLocalPos = aPos;
     vWorldPos = bent;
     vNormal = normalize(mat3(uModel) * aNormal);
+    vUv = aUv;
     vEmissiveMask = aEmissiveMask;
     gl_Position = uViewProj * vec4(bent, 1.0);
 }

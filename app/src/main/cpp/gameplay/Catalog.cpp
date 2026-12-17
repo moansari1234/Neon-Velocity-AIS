@@ -175,30 +175,30 @@ const std::array<PaletteSpec, Catalog::kPaletteCount> kPalettes = {{
 }};
 
 const std::array<VehicleVisualColors, Catalog::kVehicleCount> kDefaultVehicleColors = {{
-    // Vector-84: Midnight navy body + Hot Magenta trim + Electric Cyan rims & trail
+    // Vector-84: Metallic titanium gunmetal body + Hot Magenta tail/trim + Electric Cyan rims & trail
     VehicleVisualColors{
-        .body = rgbaFromHex(0x16, 0x19, 0x30),
-        .trim = rgbaFromHex(0xFF, 0x00, 0x7F),
+        .body = rgbaFromHex(0x6E, 0x74, 0x8B),
+        .trim = rgbaFromHex(0xFF, 0x0A, 0x84),
         .rim = rgbaFromHex(0x00, 0xF0, 0xFF),
         .trail = rgbaFromHex(0x00, 0xF0, 0xFF),
     },
-    // Apex V8: Dark gunmetal body + Sunset Orange trim + Laser Gold blower/rims & trail
+    // Apex V8: Brushed dark charcoal metallic + Sunset Orange trim + Laser Gold blower/rims & trail
     VehicleVisualColors{
-        .body = rgbaFromHex(0x18, 0x15, 0x22),
+        .body = rgbaFromHex(0x46, 0x48, 0x5C),
         .trim = rgbaFromHex(0xFF, 0x5E, 0x00),
         .rim = rgbaFromHex(0xFF, 0xD5, 0x00),
         .trail = rgbaFromHex(0xFF, 0x8C, 0x1A),
     },
-    // Pulse-X: Deep aerospace obsidian + Electric Cyan trim + Ultraviolet plasma ring + cyan ribbon
+    // Pulse-X: Aerospace pearl slate + Electric Cyan trim + Ultraviolet plasma ring + cyan ribbon
     VehicleVisualColors{
-        .body = rgbaFromHex(0x0D, 0x18, 0x29),
+        .body = rgbaFromHex(0x5A, 0x6A, 0x82),
         .trim = rgbaFromHex(0x00, 0xF0, 0xFF),
         .rim = rgbaFromHex(0x9D, 0x00, 0xFF),
         .trail = rgbaFromHex(0x38, 0xF5, 0xFF),
     },
-    // Hyperion GT: Carbon stealth + Electric Violet wing accent + Ice Blue hex rims + Stark White dual trail
+    // Hyperion GT: Satin liquid graphite + Electric Violet wing accent + Ice Blue hex rims + Stark White dual trail
     VehicleVisualColors{
-        .body = rgbaFromHex(0x0E, 0x0E, 0x18),
+        .body = rgbaFromHex(0x54, 0x59, 0x70),
         .trim = rgbaFromHex(0xC2, 0x1A, 0xFF),
         .rim = rgbaFromHex(0x38, 0xB6, 0xFF),
         .trail = rgbaFromHex(0xF0, 0xF8, 0xFF),

@@ -99,13 +99,13 @@ void main() {
         }
         worldPos = localPos;
     } else if (uDrawMode < 1.5) {
-        // Secondary: 32-band horizon equalizer silhouettes at z = -196
+        // Secondary: subtle flanking 32-band horizon equalizer silhouettes at z = -196
         int band = clamp(int(floor(aUv.x * 32.0)), 0, 31);
         float amp = sampleFftBand(band);
         float idle = 0.14 + 0.10 * sin(uTimeParams.z * 2.3 + float(band) * 0.42);
         fftLevel = clamp(max(amp, idle * (0.75 + 0.25 * uTimeParams.w)), 0.0, 1.0);
-        float barHeight = mix(2.2, 24.0, pow(max(fftLevel, 0.0001), 0.85)) + uAudioStats.x * 3.0;
-        localPos.y = -0.8 + aUv.y * barHeight;
+        float barHeight = mix(1.0, 9.5, pow(max(fftLevel, 0.0001), 0.85)) + uAudioStats.x * 1.5;
+        localPos.y = -1.2 + aUv.y * barHeight;
         worldPos = localPos;
     } else {
         // Instanced corridor props (uDrawMode = 2.0 palms, 3.0 mountain chunks)

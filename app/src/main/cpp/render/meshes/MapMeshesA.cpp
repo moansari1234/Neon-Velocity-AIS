@@ -181,10 +181,11 @@ void appendSubdividedPyramid(MeshData& mesh,
 }
 
 void appendPalmTreeMesh(MeshData& mesh) {
-    // 1. Curved segmented trunk curving outward along +X from (0,0,0) to (0.72, 6.20, 0)
-    constexpr int32_t kTrunkSegs = 6;
-    constexpr float kTotalHeight = 6.20f;
-    constexpr float kTotalLeanX = 0.72f;
+    // 1. Slender curved 6-sided trunk curving gently toward road/outward along +X
+    constexpr int32_t kTrunkSegs = 7;
+    constexpr int32_t kTrunkSides = 6;
+    constexpr float kTotalHeight = 6.60f;
+    constexpr float kTotalLeanX = 0.86f;
     for (int32_t s = 0; s < kTrunkSegs; ++s) {
         const float t0 = static_cast<float>(s) / static_cast<float>(kTrunkSegs);
         const float t1 = static_cast<float>(s + 1) / static_cast<float>(kTrunkSegs);
@@ -192,56 +193,62 @@ void appendPalmTreeMesh(MeshData& mesh) {
         const float y1 = t1 * kTotalHeight;
         const float x0 = kTotalLeanX * t0 * t0;
         const float x1 = kTotalLeanX * t1 * t1;
-        const float r0 = 0.28f - 0.14f * t0;
-        const float r1 = 0.28f - 0.14f * t1;
+        const float r0 = 0.175f - 0.095f * t0;
+        const float r1 = 0.175f - 0.095f * t1;
 
-        mesh_prim::appendTaperedPrism(mesh,
-                                      {x0, y0, 0.0f}, r0, r0,
-                                      {x1, y1, 0.0f}, r1, r1,
-                                      0.12f, {0.0f, t0}, {1.0f, t1});
+        for (int32_t side = 0; side < kTrunkSides; ++side) {
+            const float u0 = static_cast<float>(side) / static_cast<float>(kTrunkSides);
+            const float u1 = static_cast<float>(side + 1) / static_cast<float>(kTrunkSides);
+            const float a0 = u0 * mesh_prim::kTwoPi;
+            const float a1 = u1 * mesh_prim::kTwoPi;
+            const float c0 = std::cos(a0);
+            const float s0 = std::sin(a0);
+            const float c1 = std::cos(a1);
+            const float s1 = std::sin(a1);
 
-        // Glowing neon joint collar at top of each trunk segment
-        mesh_prim::appendTaperedPrism(mesh,
-                                      {x1, y1 - 0.06f, 0.0f}, r1 * 1.18f, r1 * 1.18f,
-                                      {x1, y1 + 0.04f, 0.0f}, r1 * 1.12f, r1 * 1.12f,
-                                      1.05f, {0.0f, t1}, {1.0f, t1 + 0.05f});
+            const glm::vec3 p00(x0 + r0 * c0, y0, r0 * s0);
+            const glm::vec3 p01(x0 + r0 * c1, y0, r0 * s1);
+            const glm::vec3 p11(x1 + r1 * c1, y1, r1 * s1);
+            const glm::vec3 p10(x1 + r1 * c0, y1, r1 * s0);
+            mesh_prim::appendQuadAuto(mesh, p01, p00, p10, p11, 0.25f, {u0, t0 * 7.0f}, {u1, t1 * 7.0f});
+        }
     }
 
-    // 2. Crown emitter core + 6 arched glowing neon fronds
+    // 2. Glowing crown emitter + 9 slender arched feathery fronds in two tiers
     const glm::vec3 crown(kTotalLeanX, kTotalHeight, 0.0f);
-    mesh_prim::appendUvSphere(mesh, crown, 0.25f, 4, 6, 1.15f);
+    mesh_prim::appendUvSphere(mesh, crown, 0.16f, 4, 6, 1.15f);
 
-    constexpr int32_t kFronds = 6;
-    constexpr int32_t kFrondSegs = 4;
+    constexpr int32_t kFronds = 9;
+    constexpr int32_t kFrondSegs = 5;
     for (int32_t f = 0; f < kFronds; ++f) {
-        const float yaw = (static_cast<float>(f) / static_cast<float>(kFronds)) * mesh_prim::kTwoPi + 0.22f;
+        const float tierLift = (f % 2 == 0) ? 0.22f : -0.05f;
+        const float yaw = (static_cast<float>(f) / static_cast<float>(kFronds)) * mesh_prim::kTwoPi + 0.18f;
         const glm::vec3 dir(std::cos(yaw), 0.0f, std::sin(yaw));
         const glm::vec3 side(-dir.z, 0.0f, dir.x);
-        const float frondLen = 2.65f + ((f % 2 == 0) ? 0.25f : -0.10f);
+        const float frondLen = 2.45f + ((f % 2 == 0) ? 0.30f : -0.15f);
 
         for (int32_t s = 0; s < kFrondSegs; ++s) {
             const float u0 = static_cast<float>(s) / static_cast<float>(kFrondSegs);
             const float u1 = static_cast<float>(s + 1) / static_cast<float>(kFrondSegs);
 
             auto frondPos = [&](float u) {
-                const float r = 0.16f + u * frondLen;
-                const float arcY = 0.62f * std::sin(u * 2.35f) - 1.38f * u * u;
+                const float r = 0.12f + u * frondLen;
+                const float arcY = (0.76f + tierLift) * std::sin(u * 2.25f) - 1.52f * u * u;
                 return crown + dir * r + glm::vec3(0.0f, arcY, 0.0f);
             };
 
             const glm::vec3 c0 = frondPos(u0);
             const glm::vec3 c1 = frondPos(u1);
-            const float w0 = 0.44f * std::sin(0.25f + u0 * 2.25f) + 0.08f;
-            const float w1 = (s < kFrondSegs - 1) ? (0.44f * std::sin(0.25f + u1 * 2.25f) + 0.08f) : 0.04f;
-            const float drop0 = w0 * 0.28f;
-            const float drop1 = w1 * 0.28f;
+            const float w0 = 0.36f * std::sin(0.22f + u0 * 2.35f) + 0.04f;
+            const float w1 = (s < kFrondSegs - 1) ? (0.36f * std::sin(0.22f + u1 * 2.35f) + 0.04f) : 0.025f;
+            const float drop0 = w0 * 0.34f;
+            const float drop1 = w1 * 0.34f;
 
             const glm::vec3 l0 = c0 - side * w0 - glm::vec3(0.0f, drop0, 0.0f);
             const glm::vec3 r0 = c0 + side * w0 - glm::vec3(0.0f, drop0, 0.0f);
             const glm::vec3 l1 = c1 - side * w1 - glm::vec3(0.0f, drop1, 0.0f);
             const glm::vec3 r1 = c1 + side * w1 - glm::vec3(0.0f, drop1, 0.0f);
 
-            // V-shaped glowing palm blade (top left wing + top right wing)
             mesh_prim::appendQuadAuto(mesh, l0, c0, c1, l1, 1.35f, {u0, 0.0f}, {u1, 0.5f});
             mesh_prim::appendQuadAuto(mesh, c0, r0, r1, c1, 1.35f, {u0, 0.5f}, {u1, 1.0f});
         }
@@ -390,7 +397,7 @@ MapMeshes ProceduralMeshBuilder::buildOutrunSunsetMap() {
     map.roadTransparent = false;
     map.hasSkySun = true;
 
-    // 1. Backdrop: Distant 3D wireframe mountain horizon arch + segmented sun corona frame at z = -210
+    // 1. Backdrop: Distant 3D wireframe mountain horizon arch at z = -210 (clean unobstructed sunset valley)
     {
         constexpr int32_t kCols = 64;
         constexpr int32_t kRows = 6;
@@ -406,13 +413,13 @@ MapMeshes ProceduralMeshBuilder::buildOutrunSunsetMap() {
             const float z = kZFront + (kZBack - kZFront) * tz;
             const float absX = std::fabs(x);
 
-            // Wide sunset valley in center (|x| < 24) so road & sky sun shine unobstructed;
-            // towering twin synthwave mountain flanks rise around x in [24, 220]
-            const float flankMask = smoothStep(20.0f, 54.0f, absX);
-            const float crest = 22.0f + 16.0f * std::sin(absX * 0.048f)
-                              + 10.0f * std::cos(absX * 0.115f + 0.5f)
-                              + 6.5f * std::abs(std::sin(absX * 0.19f));
-            const float valleyFloor = 1.6f * std::sin(absX * 0.25f) + 0.8f;
+            // Wide sunset valley in center (|x| < 30) so the segmented sky sun shines cleanly;
+            // towering twin synthwave mountain flanks rise around x in [28, 220]
+            const float flankMask = smoothStep(26.0f, 64.0f, absX);
+            const float crest = 20.0f + 15.0f * std::sin(absX * 0.048f)
+                              + 9.5f * std::cos(absX * 0.115f + 0.5f)
+                              + 6.0f * std::abs(std::sin(absX * 0.19f));
+            const float valleyFloor = 1.2f * std::sin(absX * 0.25f) + 0.4f;
             const float peakY = valleyFloor + flankMask * crest;
             const float ridgeDepth = std::sin(tz * mesh_prim::kPi);
             const float y = -2.5f + ridgeDepth * (peakY + 2.5f);
@@ -430,80 +437,37 @@ MapMeshes ProceduralMeshBuilder::buildOutrunSunsetMap() {
                                           {static_cast<float>(c + 1), static_cast<float>(r + 1)});
             }
         }
-
-        // Segmented geometric sun corona frame arching around upper sun center (0, 18.5, -210.5)
-        const glm::vec3 sunCenter(0.0f, 18.5f, -210.5f);
-        constexpr int32_t kArcSegs = 16;
-        constexpr float kAngleStart = -0.14f;
-        constexpr float kAngleEnd = mesh_prim::kPi + 0.14f;
-        for (int32_t i = 0; i < kArcSegs; ++i) {
-            const float frac0 = static_cast<float>(i) / static_cast<float>(kArcSegs);
-            const float frac1 = (static_cast<float>(i) + 0.72f) / static_cast<float>(kArcSegs);
-            const float a0 = kAngleStart + (kAngleEnd - kAngleStart) * frac0;
-            const float a1 = kAngleStart + (kAngleEnd - kAngleStart) * frac1;
-            const float rIn = 40.2f;
-            const float rOut = 42.6f;
-
-            const glm::vec3 i0 = sunCenter + glm::vec3(std::cos(a0) * rIn, std::sin(a0) * rIn, 0.0f);
-            const glm::vec3 i1 = sunCenter + glm::vec3(std::cos(a1) * rIn, std::sin(a1) * rIn, 0.0f);
-            const glm::vec3 o1 = sunCenter + glm::vec3(std::cos(a1) * rOut, std::sin(a1) * rOut, 0.0f);
-            const glm::vec3 o0 = sunCenter + glm::vec3(std::cos(a0) * rOut, std::sin(a0) * rOut, 0.0f);
-            const glm::vec3 depthOff(0.0f, 0.0f, -1.1f);
-
-            const float uvU = (static_cast<float>(i) + 0.5f) / static_cast<float>(kArcSegs);
-            mesh_prim::appendQuad(map.backdropMesh, i0, i1, o1, o0, {0.0f, 0.0f, 1.0f},
-                                  1.65f, {uvU, 0.0f}, {uvU, 1.0f});
-            mesh_prim::appendQuadAuto(map.backdropMesh, o0, o1, o1 + depthOff, o0 + depthOff,
-                                      1.45f, {uvU, 0.0f}, {uvU, 1.0f});
-        }
-
-        // Radial corona spikes pulsing with sub-bass
-        constexpr int32_t kRays = 13;
-        for (int32_t i = 0; i < kRays; ++i) {
-            const float frac = static_cast<float>(i) / static_cast<float>(kRays - 1);
-            const float a = -0.08f + (mesh_prim::kPi + 0.16f) * frac;
-            const glm::vec3 rad(std::cos(a), std::sin(a), 0.0f);
-            const glm::vec3 tan(-rad.y, rad.x, 0.0f);
-            const float rBase = 44.2f;
-            const float rTip = 52.8f;
-
-            const glm::vec3 bL = sunCenter + rad * rBase - tan * 1.15f;
-            const glm::vec3 bR = sunCenter + rad * rBase + tan * 1.15f;
-            const glm::vec3 tR = sunCenter + rad * rTip + tan * 0.35f;
-            const glm::vec3 tL = sunCenter + rad * rTip - tan * 0.35f;
-            mesh_prim::appendQuad(map.backdropMesh, bL, bR, tR, tL, {0.0f, 0.0f, 1.0f},
-                                  1.85f, {frac, 0.0f}, {frac, 1.0f});
-        }
     }
 
-    // 2. Secondary: 32-band horizon equalizer silhouettes at z = -196, x spanning [-58, +58]
+    // 2. Secondary: Sleek flanking horizon equalizer pulse bars (x in [-84,-34] and [+34,+84], leaving sun clear)
     {
         constexpr int32_t kBands = 32;
-        constexpr float kBarHalfW = 1.25f;
-        constexpr float kCenterSpan = 58.0f - kBarHalfW;  // 56.75 -> outer edges exactly +/-58.0
+        constexpr float kBarHalfW = 0.78f;
         for (int32_t b = 0; b < kBands; ++b) {
-            const float t = static_cast<float>(b) / static_cast<float>(kBands - 1);
-            const float cx = -kCenterSpan + (2.0f * kCenterSpan) * t;
+            const bool rightSide = (b >= 16);
+            const int32_t local = rightSide ? (b - 16) : (15 - b);
+            const float side = rightSide ? 1.0f : -1.0f;
+            const float cx = side * (35.0f + static_cast<float>(local) * 3.1f);
             const float uvX = (static_cast<float>(b) + 0.5f) / 32.0f;
             appendEqBarPrism(map.secondaryMesh,
-                             {cx - kBarHalfW, -0.8f, -196.8f},
-                             {cx + kBarHalfW, 9.2f, -195.2f},
+                             {cx - kBarHalfW, -1.2f, -196.8f},
+                             {cx + kBarHalfW, 4.2f, -195.2f},
                              uvX, 1.25f);
         }
     }
 
-    // 3. Corridor prop: Stylized neon palm trees (~18 placements along x = +/-7.4..+/-9.8)
+    // 3. Corridor prop: Stylized neon palm trees (20 placements framing highway x = +/-7.4..+/-9.8)
     appendPalmTreeMesh(map.corridorPropMesh);
     {
-        constexpr int32_t kPalmCount = 18;
+        constexpr int32_t kPalmCount = 20;
         map.corridorPlacements.reserve(kPalmCount);
         for (int32_t i = 0; i < kPalmCount; ++i) {
             const float side = (i % 2 == 0) ? -1.0f : 1.0f;
-            const float xMag = 7.65f + 1.95f * deterministicHash(100 + i);
+            const float xMag = 7.45f + 2.15f * deterministicHash(100 + i);
             const float phaseZ = (static_cast<float>(i) + 0.5f) * (kCorridorSpanZ / static_cast<float>(kPalmCount));
-            const float scale = 0.92f + 0.28f * deterministicHash(200 + i);
+            const float scale = 0.94f + 0.26f * deterministicHash(200 + i);
             const float yawBase = (side < 0.0f) ? mesh_prim::kPi : 0.0f;
-            const float yawJitter = (deterministicHash(300 + i) - 0.5f) * 0.45f;
+            const float yawJitter = (deterministicHash(300 + i) - 0.5f) * 0.40f;
             const float bandIdx = static_cast<float>((i * 5) % 32);
             const float phase = static_cast<float>(i) * 0.35f;
 

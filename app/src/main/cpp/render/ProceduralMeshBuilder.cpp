@@ -94,70 +94,73 @@ MeshData ProceduralMeshBuilder::buildFullscreenQuad() {
 
 MeshData ProceduralMeshBuilder::buildBeatOrb() {
     MeshData orb;
-    // 24-triangle diamond orb (20..40 tri budget):
-    // 8-triangle inner octahedral crystal core (emissiveMask = 2.0f -> bright white core)
-    // + 16-triangle faceted equatorial neon energy ring (emissiveMask = 1.35f -> outer neon aura)
-    const glm::vec3 top(0.0f, 0.72f, 0.0f);
-    const glm::vec3 bot(0.0f, -0.72f, 0.0f);
+    // 24-triangle faceted crystal octahedron (within 20..40 tri budget):
+    // 8-triangle inner hot crystal core (emissiveMask = 2.15f)
+    // + 16-triangle outer beveled 8-sided crystal prism (emissiveMask = 1.30f) with barycentric UVs
+    const glm::vec3 coreTop(0.0f, 0.48f, 0.0f);
+    const glm::vec3 coreBot(0.0f, -0.48f, 0.0f);
     const std::array<glm::vec3, 4> coreRing = {{
-        {0.0f, 0.0f, 0.44f},
-        {0.44f, 0.0f, 0.0f},
-        {0.0f, 0.0f, -0.44f},
-        {-0.44f, 0.0f, 0.0f},
+        {0.0f, 0.0f, 0.34f},
+        {0.34f, 0.0f, 0.0f},
+        {0.0f, 0.0f, -0.34f},
+        {-0.34f, 0.0f, 0.0f},
     }};
+    const glm::vec2 uvA(0.0f, 0.0f);
+    const glm::vec2 uvB(1.0f, 0.0f);
+    const glm::vec2 uvC(0.0f, 1.0f);
     for (std::size_t i = 0; i < 4; ++i) {
         const glm::vec3& a = coreRing[i];
         const glm::vec3& b = coreRing[(i + 1u) % 4u];
-        mesh_prim::appendTriAuto(orb, a, b, top, 2.0f);
-        mesh_prim::appendTriAuto(orb, b, a, bot, 2.0f);
+        mesh_prim::appendTriAuto(orb, a, b, coreTop, 2.15f, uvA, uvB, uvC);
+        mesh_prim::appendTriAuto(orb, b, a, coreBot, 2.15f, uvA, uvB, uvC);
     }
 
     constexpr int32_t kSegs = 8;
-    constexpr float kOuterR = 0.66f;
-    constexpr float kHalfH = 0.14f;
+    constexpr float kOuterR = 0.62f;
+    const glm::vec3 outerTop(0.0f, 0.72f, 0.0f);
+    const glm::vec3 outerBot(0.0f, -0.72f, 0.0f);
     for (int32_t i = 0; i < kSegs; ++i) {
         const float a0 = (static_cast<float>(i) / static_cast<float>(kSegs)) * mesh_prim::kTwoPi;
         const float a1 = (static_cast<float>(i + 1) / static_cast<float>(kSegs)) * mesh_prim::kTwoPi;
-        const glm::vec3 p0b(kOuterR * std::cos(a0), -kHalfH, kOuterR * std::sin(a0));
-        const glm::vec3 p1b(kOuterR * std::cos(a1), -kHalfH, kOuterR * std::sin(a1));
-        const glm::vec3 p1t(kOuterR * 0.92f * std::cos(a1), kHalfH, kOuterR * 0.92f * std::sin(a1));
-        const glm::vec3 p0t(kOuterR * 0.92f * std::cos(a0), kHalfH, kOuterR * 0.92f * std::sin(a0));
-        const glm::vec3 n = mesh_prim::safeNormalize(
-            glm::vec3(std::cos(0.5f * (a0 + a1)), 0.15f, std::sin(0.5f * (a0 + a1))));
-        mesh_prim::appendQuad(orb, p0b, p1b, p1t, p0t, n, 1.35f);
+        const glm::vec3 p0(kOuterR * std::cos(a0), 0.0f, kOuterR * std::sin(a0));
+        const glm::vec3 p1(kOuterR * std::cos(a1), 0.0f, kOuterR * std::sin(a1));
+        mesh_prim::appendTriAuto(orb, p1, p0, outerTop, 1.30f, uvA, uvB, uvC);
+        mesh_prim::appendTriAuto(orb, p0, p1, outerBot, 1.30f, uvA, uvB, uvC);
     }
     return orb;
 }
 
 MeshData ProceduralMeshBuilder::buildObstacleBarrier() {
     MeshData obs;
-    // Distinct red/amber chevron hazard barrier spanning 1 lane: width = 2.6f, height = 1.6f
-    mesh_prim::appendBox(obs, {-1.30f, 0.00f, -0.34f}, {1.30f, 0.18f, 0.34f}, 0.0f);
-    mesh_prim::appendBox(obs, {-1.30f, 0.18f, -0.28f}, {-0.96f, 1.60f, 0.28f}, 0.0f);
-    mesh_prim::appendBox(obs, {0.96f, 0.18f, -0.28f}, {1.30f, 1.60f, 0.28f}, 0.0f);
-    mesh_prim::appendBox(obs, {-1.26f, 1.42f, -0.22f}, {1.26f, 1.60f, 0.22f}, 0.0f);
+    // Blazing 3D triangular fiery energy prism spanning 1 lane: width = 2.6f, height = 1.6f
+    // Barycentric face UVs allow entity.frag to render molten wireframe borders + crackling plasma veins.
+    const glm::vec3 fl(-1.30f, 0.00f, 0.34f);
+    const glm::vec3 fr(1.30f, 0.00f, 0.34f);
+    const glm::vec3 rr(1.30f, 0.00f, -0.34f);
+    const glm::vec3 rl(-1.30f, 0.00f, -0.34f);
+    const glm::vec3 apexF(0.00f, 1.60f, 0.14f);
+    const glm::vec3 apexB(0.00f, 1.60f, -0.14f);
 
-    // Emissive warning side trim strips & twin horizontal hazard beams
-    mesh_prim::appendBox(obs, {-1.32f, 0.22f, -0.30f}, {-1.24f, 1.56f, 0.30f}, 1.55f);
-    mesh_prim::appendBox(obs, {1.24f, 0.22f, -0.30f}, {1.32f, 1.56f, 0.30f}, 1.55f);
-    mesh_prim::appendBox(obs, {-0.98f, 0.44f, -0.14f}, {0.98f, 0.62f, 0.14f}, 1.80f);
-    mesh_prim::appendBox(obs, {-0.98f, 1.02f, -0.14f}, {0.98f, 1.20f, 0.14f}, 1.80f);
+    const glm::vec2 uvA(0.0f, 0.0f);
+    const glm::vec2 uvB(1.0f, 0.0f);
+    const glm::vec2 uvC(0.0f, 1.0f);
 
-    // Center warning diamond emblem bridging the two beams
-    const glm::vec3 dTop(0.0f, 1.32f, 0.0f);
-    const glm::vec3 dBot(0.0f, 0.32f, 0.0f);
-    const glm::vec3 dL(-0.34f, 0.82f, 0.0f);
-    const glm::vec3 dR(0.34f, 0.82f, 0.0f);
-    const glm::vec3 dF(0.0f, 0.82f, 0.24f);
-    const glm::vec3 dB(0.0f, 0.82f, -0.24f);
-    mesh_prim::appendTriAuto(obs, dL, dF, dTop, 1.95f);
-    mesh_prim::appendTriAuto(obs, dF, dR, dTop, 1.95f);
-    mesh_prim::appendTriAuto(obs, dR, dF, dBot, 1.95f);
-    mesh_prim::appendTriAuto(obs, dF, dL, dBot, 1.95f);
-    mesh_prim::appendTriAuto(obs, dR, dB, dTop, 1.95f);
-    mesh_prim::appendTriAuto(obs, dB, dL, dTop, 1.95f);
-    mesh_prim::appendTriAuto(obs, dL, dB, dBot, 1.95f);
-    mesh_prim::appendTriAuto(obs, dB, dR, dBot, 1.95f);
+    // Front (+Z facing player) and Rear (-Z) equilateral-style delta faces
+    mesh_prim::appendTriAuto(obs, fl, fr, apexF, 1.85f, uvA, uvB, uvC);
+    mesh_prim::appendTriAuto(obs, rr, rl, apexB, 1.85f, uvA, uvB, uvC);
+
+    // Left & Right beveled energy flanks
+    mesh_prim::appendTriAuto(obs, rl, fl, apexF, 1.75f, uvA, uvB, uvC);
+    mesh_prim::appendTriAuto(obs, rl, apexF, apexB, 1.75f, uvA, uvB, uvC);
+    mesh_prim::appendTriAuto(obs, fr, rr, apexB, 1.75f, uvA, uvB, uvC);
+    mesh_prim::appendTriAuto(obs, fr, apexB, apexF, 1.75f, uvA, uvB, uvC);
+
+    // Bottom anchor base
+    mesh_prim::appendTriAuto(obs, fl, rl, rr, 1.50f, uvA, uvB, uvC);
+    mesh_prim::appendTriAuto(obs, fl, rr, fr, 1.50f, uvA, uvB, uvC);
+
+    // Inner bright plasma core ridge accent
+    mesh_prim::appendBox(obs, {-0.84f, 0.04f, -0.12f}, {0.84f, 0.16f, 0.12f}, 2.05f);
 
     return obs;
 }

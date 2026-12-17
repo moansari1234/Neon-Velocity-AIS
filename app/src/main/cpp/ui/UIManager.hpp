@@ -22,6 +22,8 @@
 #include <array>
 #include <cstdint>
 
+struct AAssetManager;
+
 namespace neon {
 
 class InputManager;
@@ -81,6 +83,24 @@ struct RosterOverlayActions {
     int32_t paletteDelta = 0;
 };
 
+/// Crisp procedural vector icons rendered cleanly on ImDrawList without bitmap glyphs.
+enum class NeonIcon : uint8_t {
+    None = 0,
+    Play,
+    BackChevron,
+    ForwardChevron,
+    Car,
+    Globe,
+    Gear,
+    Music,
+    Pause,
+    Check,
+    Lock,
+    Sparkle,
+    Restart,
+    Sliders,
+};
+
 /// Dear ImGui synthwave overlay & 9-screen router (OpenGL ES 3.0 backend).
 class UIManager {
 public:
@@ -90,7 +110,10 @@ public:
     UIManager(const UIManager&) = delete;
     UIManager& operator=(const UIManager&) = delete;
 
-    bool init(int32_t widthPx, int32_t heightPx, float densityScale);
+    bool init(int32_t widthPx,
+              int32_t heightPx,
+              float densityScale,
+              AAssetManager* assetManager = nullptr);
     void setViewport(int32_t widthPx, int32_t heightPx, float densityScale) noexcept;
     void shutdown() noexcept;
 
@@ -126,12 +149,33 @@ public:
     const PauseScreen& pauseScreen() const noexcept { return pauseScreen_; }
 
     // -----------------------------------------------------------------------
-    // Shared Synthwave Theme & Touch Layout Helpers (used by all 9 screens)
+    // Shared Synthwave Theme, Fonts, Vector Icons & Glassmorphic Helpers
     // -----------------------------------------------------------------------
+    static ImFont* displayFont() noexcept;
+    static ImFont* bodyFont() noexcept;
+
     static float uiScale(const ScreenContext& ctx) noexcept;
     static float dp(const ScreenContext& ctx, float dpVal) noexcept;
     static float touchMinHeight(const ScreenContext& ctx) noexcept;  // >= 48dp
     static void recordWindowInteractive(ScreenContext& ctx) noexcept;
+
+    static void drawVectorIcon(ImDrawList* draw,
+                               NeonIcon icon,
+                               const ImVec2& center,
+                               float radius,
+                               ImU32 color,
+                               float thickness = 1.8f) noexcept;
+
+    static void drawGlassCard(ImDrawList* draw,
+                              const ImVec2& p0,
+                              const ImVec2& p1,
+                              float radius,
+                              ImU32 topCol,
+                              ImU32 botCol,
+                              ImU32 borderCol,
+                              float thickness = 1.25f,
+                              bool glowHalo = false) noexcept;
+
     static void drawChamferedRect(ImDrawList* draw,
                                   const ImVec2& p0,
                                   const ImVec2& p1,
@@ -139,6 +183,7 @@ public:
                                   ImU32 fillCol,
                                   ImU32 borderCol,
                                   float thickness = 1.5f) noexcept;
+
     static bool beginNeonPanel(const char* windowId,
                                const ImVec2& pos,
                                const ImVec2& size,
@@ -146,24 +191,45 @@ public:
                                int windowFlags,
                                ScreenContext& ctx,
                                bool interactive = true,
-                               ImU32 borderCol = IM_COL32(0, 240, 255, 210)) noexcept;
+                               ImU32 borderCol = IM_COL32(115, 215, 255, 115)) noexcept;
     static void endNeonPanel() noexcept;
+
     static void drawNeonHeading(const char* text,
                                 const ImVec4& color = ImVec4(0.0f, 0.941f, 1.0f, 1.0f)) noexcept;
+
     static bool neonButton(const char* label,
                            const ImVec2& size,
                            bool primary = false,
-                           bool enabled = true) noexcept;
+                           bool enabled = true,
+                           NeonIcon icon = NeonIcon::None) noexcept;
+
+    static bool neonSegmentedTab(const char* label,
+                                 const ImVec2& size,
+                                 bool active,
+                                 bool enabled = true,
+                                 NeonIcon icon = NeonIcon::None) noexcept;
+
+    static void drawPillBadge(ImDrawList* draw,
+                              const ImVec2& p0,
+                              const ImVec2& p1,
+                              ImU32 fillCol,
+                              ImU32 borderCol,
+                              const char* text,
+                              ImU32 textCol,
+                              float fontSize = 0.0f) noexcept;
+
     static void drawNeonProgressBar(float fraction01,
                                     const ImVec2& size,
                                     ImU32 colLeft,
                                     ImU32 colRight,
                                     const char* overlayText = nullptr) noexcept;
+
     static void drawBackHeader(ScreenContext& ctx,
                                const char* title,
                                ScreenId backTarget) noexcept;
 
 private:
+    void loadFonts(AAssetManager* assetManager) noexcept;
     void applySynthwaveTheme(float densityScale) noexcept;
     void recordCurrentWindowRect(std::size_t slot) noexcept;
     IScreen* screenForId(ScreenId id) noexcept;

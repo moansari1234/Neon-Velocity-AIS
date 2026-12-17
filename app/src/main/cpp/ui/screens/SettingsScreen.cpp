@@ -13,14 +13,14 @@ namespace neon {
 namespace {
 
 constexpr ImVec4 kCyanVec(0.0f, 0.941f, 1.0f, 1.0f);
-constexpr ImVec4 kMagentaVec(1.0f, 0.10f, 0.56f, 1.0f);
-constexpr ImVec4 kGoldVec(1.0f, 0.84f, 0.20f, 1.0f);
-constexpr ImVec4 kMutedVec(0.70f, 0.78f, 0.92f, 0.92f);
-constexpr ImVec4 kDangerVec(1.0f, 0.24f, 0.30f, 1.0f);
+constexpr ImVec4 kMagentaVec(1.0f, 0.14f, 0.58f, 1.0f);
+constexpr ImVec4 kGoldVec(1.0f, 0.85f, 0.22f, 1.0f);
+constexpr ImVec4 kMutedVec(0.74f, 0.82f, 0.94f, 0.92f);
+constexpr ImVec4 kDangerVec(1.0f, 0.28f, 0.34f, 1.0f);
 
-constexpr ImU32 kCyanCol = IM_COL32(0, 240, 255, 225);
-constexpr ImU32 kMagentaCol = IM_COL32(255, 0, 127, 230);
-constexpr ImU32 kDangerCol = IM_COL32(255, 50, 72, 235);
+constexpr ImU32 kCyanCol = IM_COL32(0, 240, 255, 140);
+constexpr ImU32 kMagentaCol = IM_COL32(255, 42, 148, 195);
+constexpr ImU32 kDangerCol = IM_COL32(255, 58, 82, 210);
 constexpr ImU32 kBackdropCol = IM_COL32(5, 6, 16, 185);
 
 constexpr int kPanelWindowFlags = ImGuiWindowFlags_NoDecoration |
@@ -103,7 +103,7 @@ int32_t SettingsScreen::computeSuggestedLatencyMs() const noexcept {
 }
 
 void SettingsScreen::render(ScreenContext& ctx) {
-    const float pad = UIManager::dp(ctx, 16.0f);
+    const float pad = UIManager::dp(ctx, 14.0f);
     const float minBtnH = UIManager::touchMinHeight(ctx);
 
     UIManager::drawBackHeader(ctx, "SETTINGS", ctx.settingsReturnScreen);
@@ -131,7 +131,7 @@ void SettingsScreen::render(ScreenContext& ctx) {
 
     PlayerProfile& profile = *ctx.profile;
     const bool modalActive = calibrationOpen_ || (resetConfirmStage_ > 0);
-    const float headerOffset = UIManager::dp(ctx, 88.0f);
+    const float headerOffset = UIManager::dp(ctx, 82.0f);
     const float panelW = std::min(ctx.viewportWidth - pad * 2.0f, UIManager::dp(ctx, 900.0f));
     const float panelH = std::max(UIManager::dp(ctx, 240.0f), ctx.viewportHeight - headerOffset - pad);
 
@@ -148,23 +148,21 @@ void SettingsScreen::render(ScreenContext& ctx) {
         const float availW = ImGui::GetContentRegionAvail().x;
         const float tabW = std::max(UIManager::dp(ctx, 90.0f), (availW - tabSpacing * 3.0f) * 0.25f);
 
-        auto drawTabBtn = [&](const char* label, Tab tab) {
+        auto drawTabBtn = [&](const char* label, Tab tab, NeonIcon icon) {
             const bool active = (activeTab_ == tab);
-            if (UIManager::neonButton(label, ImVec2(tabW, minBtnH), active, !modalActive)) {
+            if (UIManager::neonSegmentedTab(label, ImVec2(tabW, minBtnH), active, !modalActive, icon)) {
                 activeTab_ = tab;
             }
         };
 
-        drawTabBtn("CONTROLS", Tab::Controls);
+        drawTabBtn("CONTROLS", Tab::Controls, NeonIcon::Sliders);
         ImGui::SameLine(0.0f, tabSpacing);
-        drawTabBtn("AUDIO", Tab::Audio);
+        drawTabBtn("AUDIO", Tab::Audio, NeonIcon::Music);
         ImGui::SameLine(0.0f, tabSpacing);
-        drawTabBtn("GRAPHICS", Tab::Graphics);
+        drawTabBtn("GRAPHICS", Tab::Graphics, NeonIcon::Sparkle);
         ImGui::SameLine(0.0f, tabSpacing);
-        drawTabBtn("DATA", Tab::Data);
+        drawTabBtn("DATA", Tab::Data, NeonIcon::Gear);
 
-        ImGui::Spacing();
-        ImGui::Separator();
         ImGui::Spacing();
 
         if (ImGui::BeginChild("##SettingsTabBody", ImVec2(0.0f, 0.0f), false)) {
@@ -207,7 +205,11 @@ void SettingsScreen::renderControlsTab(ScreenContext& ctx,
 
     auto schemeBtn = [&](const char* label, ControlScheme scheme) {
         const bool selected = (profile.settings.controlScheme == scheme);
-        if (UIManager::neonButton(label, ImVec2(btnW, minBtnH * 1.12f), selected)) {
+        if (UIManager::neonButton(label,
+                                  ImVec2(btnW, minBtnH * 1.10f),
+                                  selected,
+                                  true,
+                                  selected ? NeonIcon::Check : NeonIcon::None)) {
             if (!selected) {
                 profile.settings.controlScheme = scheme;
                 ctx.applySettingsRequested = true;
@@ -220,7 +222,7 @@ void SettingsScreen::renderControlsTab(ScreenContext& ctx,
     ImGui::SameLine(0.0f, gap);
     schemeBtn("SPLIT-TAP", ControlScheme::SplitTap);
     ImGui::SameLine(0.0f, gap);
-    schemeBtn("DIRECT DRAG-BAR", ControlScheme::DirectDrag);
+    schemeBtn("DIRECT DRAG", ControlScheme::DirectDrag);
 
     ImGui::Spacing();
     const char* schemeDesc =
@@ -241,7 +243,7 @@ void SettingsScreen::renderControlsTab(ScreenContext& ctx,
     UIManager::drawNeonHeading("SWIPE SENSITIVITY", kMagentaVec);
     profile.settings.swipeSensitivity = std::clamp(profile.settings.swipeSensitivity, 0.50f, 2.00f);
 
-    const float stepBtnW = UIManager::dp(ctx, 76.0f);
+    const float stepBtnW = UIManager::dp(ctx, 80.0f);
     if (UIManager::neonButton("-0.10##SensDec", ImVec2(stepBtnW, minBtnH), false)) {
         profile.settings.swipeSensitivity =
             std::clamp(profile.settings.swipeSensitivity - 0.10f, 0.50f, 2.00f);
@@ -253,7 +255,7 @@ void SettingsScreen::renderControlsTab(ScreenContext& ctx,
     const float sliderW = std::max(UIManager::dp(ctx, 140.0f),
                                    ImGui::GetContentRegionAvail().x - stepBtnW - gap);
     ImGui::PushItemWidth(sliderW);
-    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(UIManager::dp(ctx, 8.0f),
+    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(UIManager::dp(ctx, 10.0f),
                                                            UIManager::dp(ctx, 14.0f)));
     if (ImGui::SliderFloat("##SwipeSensitivity",
                            &profile.settings.swipeSensitivity,
@@ -316,7 +318,7 @@ void SettingsScreen::renderAudioTab(ScreenContext& ctx,
                                        ImGui::GetContentRegionAvail().x - stepBtnW - gap);
         ImGui::PushItemWidth(sliderW);
         ImGui::PushStyleVar(ImGuiStyleVar_FramePadding,
-                            ImVec2(UIManager::dp(ctx, 8.0f), UIManager::dp(ctx, 14.0f)));
+                            ImVec2(UIManager::dp(ctx, 10.0f), UIManager::dp(ctx, 14.0f)));
         if (ImGui::SliderFloat(sliderId, &pct, 0.0f, 100.0f, "%.0f%%", ImGuiSliderFlags_AlwaysClamp)) {
             val01 = std::clamp(pct * 0.01f, 0.0f, 1.0f);
             ctx.applySettingsRequested = true;
@@ -358,7 +360,7 @@ void SettingsScreen::renderAudioTab(ScreenContext& ctx,
                                       ImGui::GetContentRegionAvail().x - stepBtnW * 2.0f - gap * 2.0f);
     ImGui::PushItemWidth(latSliderW);
     ImGui::PushStyleVar(ImGuiStyleVar_FramePadding,
-                        ImVec2(UIManager::dp(ctx, 8.0f), UIManager::dp(ctx, 14.0f)));
+                        ImVec2(UIManager::dp(ctx, 10.0f), UIManager::dp(ctx, 14.0f)));
     if (ImGui::SliderInt("##LatencyOffset", &lat, -200, 200, "%+d ms", ImGuiSliderFlags_AlwaysClamp)) {
         profile.settings.latencyMs = snapLatencyTo5Ms(lat);
         ctx.applySettingsRequested = true;
@@ -383,9 +385,11 @@ void SettingsScreen::renderAudioTab(ScreenContext& ctx,
     }
 
     ImGui::Spacing();
-    if (UIManager::neonButton("LAUNCH 120 BPM CALIBRATION MINIGAME",
-                              ImVec2(ImGui::GetContentRegionAvail().x, minBtnH * 1.15f),
-                              true)) {
+    if (UIManager::neonButton("120 BPM CALIBRATION MINIGAME",
+                              ImVec2(ImGui::GetContentRegionAvail().x, minBtnH * 1.12f),
+                              true,
+                              true,
+                              NeonIcon::Play)) {
         calibrationOpen_ = true;
         resetCalibrationState();
     }
@@ -406,7 +410,11 @@ void SettingsScreen::renderGraphicsTab(ScreenContext& ctx,
 
     auto tierBtn = [&](const char* label, GraphicsTier tier) {
         const bool selected = (profile.settings.graphicsTier == tier);
-        if (UIManager::neonButton(label, ImVec2(tierW, minBtnH * 1.15f), selected)) {
+        if (UIManager::neonButton(label,
+                                  ImVec2(tierW, minBtnH * 1.12f),
+                                  selected,
+                                  true,
+                                  selected ? NeonIcon::Check : NeonIcon::None)) {
             if (!selected) {
                 profile.settings.graphicsTier = tier;
                 ctx.applySettingsRequested = true;
@@ -423,12 +431,12 @@ void SettingsScreen::renderGraphicsTab(ScreenContext& ctx,
 
     ImGui::Spacing();
     if (profile.settings.graphicsTier == GraphicsTier::Low) {
-        ImGui::TextColored(kGoldVec, "LOW: 1 quarter-res Bloom pass | 50%% particle cap (256) | 60 FPS battery saver");
+        ImGui::TextColored(kGoldVec, "LOW: 1 quarter-res Bloom pass · 50%% particle cap (256) · 60 FPS battery saver");
     } else if (profile.settings.graphicsTier == GraphicsTier::Medium) {
-        ImGui::TextColored(kCyanVec, "MEDIUM: 2 Bloom passes | 75%% particle cap (384) | Balanced 60 FPS");
+        ImGui::TextColored(kCyanVec, "MEDIUM: 2 Bloom passes · 75%% particle cap (384) · Balanced 60 FPS");
     } else {
         ImGui::TextColored(kMagentaVec,
-                           "HIGH: 3-pass MRT HDR Bloom + Chromatic Aberration | 512 particles | Target 60-120 FPS");
+                           "HIGH: 3-pass MRT HDR Bloom + Chromatic Aberration · 512 particles · Target 60-120 FPS");
     }
 
     ImGui::Spacing();
@@ -443,7 +451,9 @@ void SettingsScreen::renderGraphicsTab(ScreenContext& ctx,
                   profile.settings.showFps ? "ON" : "OFF");
     if (UIManager::neonButton(fpsBtnLabel,
                               ImVec2(ImGui::GetContentRegionAvail().x, minBtnH * 1.1f),
-                              profile.settings.showFps)) {
+                              profile.settings.showFps,
+                              true,
+                              profile.settings.showFps ? NeonIcon::Check : NeonIcon::None)) {
         profile.settings.showFps = !profile.settings.showFps;
         ctx.applySettingsRequested = true;
         ctx.saveProfileRequested = true;
@@ -454,27 +464,51 @@ void SettingsScreen::renderGraphicsTab(ScreenContext& ctx,
 void SettingsScreen::renderDataTab(ScreenContext& ctx,
                                    const PlayerProfile& profile,
                                    float minBtnH) noexcept {
-    (void)ctx;
     UIManager::drawNeonHeading("PROFILE DATA & STORAGE", kCyanVec);
+
+    const float availW = ImGui::GetContentRegionAvail().x;
+    const float cardH = UIManager::dp(ctx, 74.0f);
+    const ImVec2 p0 = ImGui::GetCursorScreenPos();
+    const ImVec2 p1(p0.x + availW, p0.y + cardH);
+    ImGui::Dummy(ImVec2(availW, cardH));
+    UIManager::drawGlassCard(ImGui::GetWindowDrawList(),
+                             p0,
+                             p1,
+                             UIManager::dp(ctx, 12.0f),
+                             IM_COL32(20, 26, 54, 205),
+                             IM_COL32(11, 14, 32, 220),
+                             IM_COL32(115, 210, 255, 95),
+                             1.1f,
+                             false);
 
     char summaryLine1[128];
     char summaryLine2[128];
     std::snprintf(summaryLine1,
                   sizeof(summaryLine1),
-                  "Driver Level: %u   |   Beat Credits: %llu   |   Total XP: %llu",
+                  "Driver Level %u   ·   %llu Beat Credits   ·   %llu Total XP",
                   static_cast<unsigned int>(profile.level),
                   static_cast<unsigned long long>(profile.credits),
                   static_cast<unsigned long long>(profile.xp));
     std::snprintf(summaryLine2,
                   sizeof(summaryLine2),
-                  "Unlocked Vehicles: %zu/4   |   Maps: %zu/5   |   Palettes: %zu/6   |   High Scores: %zu",
+                  "Vehicles: %zu/4   ·   Worlds: %zu/5   ·   Palettes: %zu/6   ·   High Scores: %zu",
                   profile.unlockedVehicles.size(),
                   profile.unlockedMaps.size(),
                   profile.unlockedPalettes.size(),
                   profile.highScores.size());
 
-    ImGui::TextColored(kGoldVec, "%s", summaryLine1);
-    ImGui::TextColored(kMutedVec, "%s", summaryLine2);
+    ImDrawList* draw = ImGui::GetWindowDrawList();
+    draw->AddText(UIManager::displayFont(),
+                  ImGui::GetFontSize() * 0.96f,
+                  ImVec2(p0.x + UIManager::dp(ctx, 16.0f), p0.y + UIManager::dp(ctx, 14.0f)),
+                  IM_COL32(255, 218, 72, 255),
+                  summaryLine1);
+    draw->AddText(UIManager::bodyFont(),
+                  ImGui::GetFontSize() * 0.92f,
+                  ImVec2(p0.x + UIManager::dp(ctx, 16.0f), p0.y + UIManager::dp(ctx, 42.0f)),
+                  IM_COL32(196, 216, 240, 235),
+                  summaryLine2);
+
     ImGui::Spacing();
     ImGui::Separator();
     ImGui::Spacing();
@@ -484,15 +518,11 @@ void SettingsScreen::renderDataTab(ScreenContext& ctx,
         "Resetting your save profile permanently erases all Beat Credits, Driver XP, unlocked cars/maps/palettes, high scores, and custom settings.");
     ImGui::Spacing();
 
-    ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.45f, 0.06f, 0.14f, 0.92f));
-    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.85f, 0.12f, 0.24f, 0.96f));
-    ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(1.0f, 0.22f, 0.32f, 1.0f));
     if (UIManager::neonButton("RESET SAVE PROFILE",
-                              ImVec2(ImGui::GetContentRegionAvail().x, minBtnH * 1.15f),
+                              ImVec2(ImGui::GetContentRegionAvail().x, minBtnH * 1.12f),
                               true)) {
         resetConfirmStage_ = 1;
     }
-    ImGui::PopStyleColor(3);
 }
 
 void SettingsScreen::renderCalibrationModal(ScreenContext& ctx,
@@ -544,16 +574,23 @@ void SettingsScreen::renderCalibrationModal(ScreenContext& ctx,
             ImGui::Dummy(ImVec2(trackW, trackH));
 
             ImDrawList* draw = ImGui::GetWindowDrawList();
-            const float chamfer = UIManager::dp(ctx, 10.0f);
+            const float radius = UIManager::dp(ctx, 12.0f);
             const float flashNorm = std::clamp(calibBeatFlashSec_ / 0.18f, 0.0f, 1.0f);
             const ImU32 trackBorder = flashNorm > 0.1f ? kMagentaCol : kCyanCol;
-            UIManager::drawChamferedRect(draw, p0, p1, chamfer, IM_COL32(8, 10, 26, 235), trackBorder, 1.8f);
+            UIManager::drawGlassCard(draw,
+                                     p0,
+                                     p1,
+                                     radius,
+                                     IM_COL32(14, 18, 42, 228),
+                                     IM_COL32(8, 10, 26, 238),
+                                     trackBorder,
+                                     1.6f,
+                                     flashNorm > 0.1f);
 
             const float centerX = p0.x + trackW * 0.5f;
             const float centerY = p0.y + trackH * 0.5f;
             const float halfSpan = trackW * 0.44f;
 
-            // Subtle horizontal lane line & center target gate line
             draw->AddLine(ImVec2(p0.x + UIManager::dp(ctx, 16.0f), centerY),
                           ImVec2(p1.x - UIManager::dp(ctx, 16.0f), centerY),
                           IM_COL32(0, 240, 255, 65),
@@ -569,7 +606,6 @@ void SettingsScreen::renderCalibrationModal(ScreenContext& ctx,
                           IM_COL32(255, 255, 255, 240),
                           2.0f);
 
-            // Draw incoming & recently passed Beat Orbs gliding cleanly into the target line
             constexpr float kLeadSec = 0.90f;
             constexpr float kTrailSec = 0.22f;
             const int32_t minBeat = std::max(0, currentBeatIdx - 1);
@@ -589,15 +625,14 @@ void SettingsScreen::renderCalibrationModal(ScreenContext& ctx,
                 }
                 alpha = std::clamp(alpha, 0.0f, 1.0f);
                 const float proximity = 1.0f - std::clamp(std::fabs(timeToBeat) / 0.12f, 0.0f, 1.0f);
-                const float radius = UIManager::dp(ctx, 12.0f + 5.0f * proximity);
+                const float orbR = UIManager::dp(ctx, 12.0f + 5.0f * proximity);
                 const int aOuter = static_cast<int>(alpha * 110.0f);
                 const int aInner = static_cast<int>(alpha * 245.0f);
-                draw->AddCircleFilled(ImVec2(orbX, centerY), radius * 1.45f, IM_COL32(0, 240, 255, aOuter));
-                draw->AddCircleFilled(ImVec2(orbX, centerY), radius, IM_COL32(0, 240, 255, aInner));
-                draw->AddCircleFilled(ImVec2(orbX, centerY), radius * 0.45f, IM_COL32(255, 255, 255, aInner));
+                draw->AddCircleFilled(ImVec2(orbX, centerY), orbR * 1.45f, IM_COL32(0, 240, 255, aOuter));
+                draw->AddCircleFilled(ImVec2(orbX, centerY), orbR, IM_COL32(0, 240, 255, aInner));
+                draw->AddCircleFilled(ImVec2(orbX, centerY), orbR * 0.45f, IM_COL32(255, 255, 255, aInner));
             }
 
-            // Show recent tap marker flash relative to target line
             if (calibLastTapFeedbackSec_ > 0.0f) {
                 const float tapAlpha = std::clamp(calibLastTapFeedbackSec_ / 0.85f, 0.0f, 1.0f);
                 const float errNorm = std::clamp(calibLastTapErrorMs_ / 250.0f, -1.0f, 1.0f);
@@ -623,14 +658,21 @@ void SettingsScreen::renderCalibrationModal(ScreenContext& ctx,
                 recordCalibrationTap();
             }
             const bool tapHeld = ImGui::IsItemActive();
-            const ImU32 tapFill = tapHeld ? IM_COL32(255, 0, 127, 210) : IM_COL32(34, 14, 62, 235);
-            const ImU32 tapBorder = tapHeld ? IM_COL32(255, 255, 255, 255) : kMagentaCol;
-            UIManager::drawChamferedRect(draw, tapP0, tapP1, UIManager::dp(ctx, 12.0f), tapFill, tapBorder, 2.2f);
-            ImFont* font = ImGui::GetFont();
-            const float tapFontSize = ImGui::GetFontSize() * 1.25f;
+            UIManager::drawGlassCard(draw,
+                                     tapP0,
+                                     tapP1,
+                                     tapBtnH * 0.28f,
+                                     tapHeld ? IM_COL32(255, 24, 140, 235) : IM_COL32(160, 20, 98, 225),
+                                     tapHeld ? IM_COL32(140, 14, 92, 240) : IM_COL32(70, 12, 72, 235),
+                                     tapHeld ? IM_COL32(255, 255, 255, 255) : IM_COL32(255, 84, 178, 235),
+                                     2.0f,
+                                     true);
+
+            ImFont* disp = UIManager::displayFont();
+            const float tapFontSize = ImGui::GetFontSize() * 1.18f;
             const char* tapTitle = "TAP ON BEAT";
-            const ImVec2 txtSz = font->CalcTextSizeA(tapFontSize, 10000.0f, 0.0f, tapTitle);
-            draw->AddText(font,
+            const ImVec2 txtSz = disp->CalcTextSizeA(tapFontSize, 10000.0f, 0.0f, tapTitle);
+            draw->AddText(disp,
                           tapFontSize,
                           ImVec2(tapP0.x + (tapW - txtSz.x) * 0.5f, tapP0.y + (tapBtnH - txtSz.y) * 0.5f),
                           IM_COL32(255, 255, 255, 255),
@@ -638,7 +680,6 @@ void SettingsScreen::renderCalibrationModal(ScreenContext& ctx,
 
             ImGui::Spacing();
 
-            // Live Tap Feedback & History
             if (calibLastTapFeedbackSec_ > 0.0f) {
                 char lastMsg[64];
                 if (calibLastTapRejected_) {
@@ -659,14 +700,13 @@ void SettingsScreen::renderCalibrationModal(ScreenContext& ctx,
             char statsBuf[128];
             std::snprintf(statsBuf,
                           sizeof(statsBuf),
-                          "Valid Taps: %zu / %zu   |   Computed Offset (5ms snap): %+d ms   |   Saved: %+d ms",
+                          "Valid Taps: %zu / %zu   ·   Computed Offset (5ms snap): %+d ms   ·   Saved: %+d ms",
                           calibTapCount_,
                           kMaxCalibTaps,
                           static_cast<int>(suggestedMs),
                           static_cast<int>(profile.settings.latencyMs));
             ImGui::TextColored(kCyanVec, "%s", statsBuf);
 
-            // Live tap history chips
             char historyBuf[192];
             int written = std::snprintf(historyBuf, sizeof(historyBuf), "History: ");
             if (calibTapCount_ == 0u) {
@@ -681,7 +721,7 @@ void SettingsScreen::renderCalibrationModal(ScreenContext& ctx,
                         historyBuf + written,
                         sizeof(historyBuf) - static_cast<std::size_t>(written),
                         "%s%+.0fms",
-                        (i > 0u) ? "  |  " : "",
+                        (i > 0u) ? "  ·  " : "",
                         calibTapErrorsMs_[i]);
                     if (n < 0) {
                         break;
@@ -704,14 +744,15 @@ void SettingsScreen::renderCalibrationModal(ScreenContext& ctx,
         if (UIManager::neonButton("APPLY OFFSET",
                                   ImVec2(btnW, minBtnH),
                                   true,
-                                  calibTapCount_ > 0u)) {
+                                  calibTapCount_ > 0u,
+                                  NeonIcon::Check)) {
             profile.settings.latencyMs = suggestedMs;
             ctx.applySettingsRequested = true;
             ctx.saveProfileRequested = true;
             calibrationOpen_ = false;
         }
         ImGui::SameLine(0.0f, gap);
-        if (UIManager::neonButton("RESET TAPS", ImVec2(btnW, minBtnH), false)) {
+        if (UIManager::neonButton("RESET TAPS", ImVec2(btnW, minBtnH), false, true, NeonIcon::Restart)) {
             resetCalibrationState();
         }
         ImGui::SameLine(0.0f, gap);
@@ -765,16 +806,12 @@ void SettingsScreen::renderResetConfirmModal(ScreenContext& ctx, float minBtnH) 
             ImGui::Spacing();
             ImGui::Spacing();
 
-            ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.60f, 0.06f, 0.14f, 0.95f));
-            ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.92f, 0.14f, 0.24f, 1.0f));
-            if (UIManager::neonButton("PERMANENTLY RESET PROFILE", ImVec2(btnW, minBtnH * 1.15f), true)) {
+            if (UIManager::neonButton("WIPE PROFILE", ImVec2(btnW, minBtnH * 1.12f), true)) {
                 ctx.resetProfileRequested = true;
                 resetConfirmStage_ = 0;
             }
-            ImGui::PopStyleColor(2);
-
             ImGui::SameLine(0.0f, gap);
-            if (UIManager::neonButton("CANCEL", ImVec2(btnW, minBtnH * 1.15f), false)) {
+            if (UIManager::neonButton("CANCEL", ImVec2(btnW, minBtnH * 1.12f), false)) {
                 resetConfirmStage_ = 0;
             }
         }

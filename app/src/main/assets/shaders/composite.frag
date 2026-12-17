@@ -60,7 +60,7 @@ void main() {
     }
 
     // Subtle synthwave vignette + impact hit-flash edge pulse
-    float vignette = 1.0 - smoothstep(0.45, 0.92, radial) * 0.28;
+    float vignette = 1.0 - smoothstep(0.48, 0.96, radial) * 0.22;
     hdr *= vignette;
 
     if (hitFlash > 0.01) {
@@ -68,6 +68,6 @@ void main() {
         hdr += vec3(1.15, 0.10, 0.05) * border * hitFlash * 0.75;
     }
 
-    vec3 mapped = acesFilmic(hdr * 1.08);
+    vec3 mapped = acesFilmic(hdr * 1.12);
     fragColor = vec4(mapped, 1.0);
 }

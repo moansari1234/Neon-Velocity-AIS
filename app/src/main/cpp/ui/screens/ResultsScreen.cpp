@@ -19,16 +19,16 @@ constexpr int kPanelFlags = ImGuiWindowFlags_NoDecoration |
                             ImGuiWindowFlags_NoNav |
                             ImGuiWindowFlags_NoMove;
 
-constexpr ImU32 kBackdropCol = IM_COL32(6, 7, 18, 175);
-constexpr ImU32 kCyanCol = IM_COL32(0, 240, 255, 225);
-constexpr ImU32 kMagentaCol = IM_COL32(255, 0, 127, 230);
-constexpr ImU32 kGoldCol = IM_COL32(255, 213, 0, 240);
-constexpr ImU32 kDangerCol = IM_COL32(255, 55, 78, 240);
+constexpr ImU32 kBackdropCol = IM_COL32(6, 7, 18, 178);
+constexpr ImU32 kCyanCol = IM_COL32(0, 240, 255, 195);
+constexpr ImU32 kMagentaCol = IM_COL32(255, 32, 144, 215);
+constexpr ImU32 kGoldCol = IM_COL32(255, 213, 0, 220);
+constexpr ImU32 kDangerCol = IM_COL32(255, 55, 78, 220);
 
 constexpr ImVec4 kCyanVec(0.0f, 0.941f, 1.0f, 1.0f);
 constexpr ImVec4 kMagentaVec(1.0f, 0.14f, 0.62f, 1.0f);
 constexpr ImVec4 kGoldVec(1.0f, 0.85f, 0.22f, 1.0f);
-constexpr ImVec4 kMutedVec(0.72f, 0.80f, 0.94f, 0.92f);
+constexpr ImVec4 kMutedVec(0.74f, 0.82f, 0.94f, 0.92f);
 constexpr ImVec4 kSuccessVec(0.18f, 0.96f, 0.62f, 1.0f);
 constexpr ImVec4 kDangerVec(1.0f, 0.28f, 0.34f, 1.0f);
 
@@ -145,6 +145,10 @@ void ResultsScreen::render(ScreenContext& ctx) {
     const ImU32 panelBorder = isDnf ? kDangerCol : (ctx.lastRunIsNewBest ? kGoldCol : kCyanCol);
     bool anyActionClicked = false;
 
+    ImFont* disp = UIManager::displayFont();
+    ImFont* body = UIManager::bodyFont();
+    const float baseFont = ImGui::GetFontSize();
+
     if (UIManager::beginNeonPanel("##ResultsPanel",
                                   ImVec2(ctx.viewportWidth * 0.5f, ctx.viewportHeight * 0.5f),
                                   ImVec2(panelW, panelH),
@@ -153,29 +157,27 @@ void ResultsScreen::render(ScreenContext& ctx) {
                                   ctx,
                                   true,
                                   panelBorder)) {
-        // Header Banner: Title + Track + Badges (DNF / NEW BEST! / Tap to Skip)
         UIManager::drawNeonHeading(isDnf ? "RUN ENDED  —  SHIELD DEPLETED" : "RACE COMPLETE",
                                    isDnf ? kDangerVec : kCyanVec);
 
         const char* trackTitle = ctx.selectedTrackTitle.empty() ? "Neon Velocity" : ctx.selectedTrackTitle.c_str();
         char headerMeta[128];
-        std::snprintf(headerMeta, sizeof(headerMeta), "%.40s  |  %s Mode", trackTitle, modeCfg.name);
+        std::snprintf(headerMeta, sizeof(headerMeta), "%.40s  ·  %s Mode", trackTitle, modeCfg.name);
         ImGui::TextColored(kMutedVec, "%s", headerMeta);
 
         if (ctx.lastRunIsNewBest) {
             ImGui::SameLine();
-            ImGui::TextColored(kGoldVec, "   [NEW BEST!]");
+            ImGui::TextColored(kGoldVec, "   ★ NEW BEST");
         }
         if (isDnf) {
             ImGui::SameLine();
-            ImGui::TextColored(kDangerVec, "   [DNF]");
+            ImGui::TextColored(kDangerVec, "   ·  DNF");
         }
         if (rawT < 1.0f) {
             ImGui::SameLine();
-            ImGui::TextColored(ImVec4(0.65f, 0.78f, 0.95f, 0.70f), "   (Tap panel to skip count-up)");
+            ImGui::TextColored(ImVec4(0.65f, 0.78f, 0.95f, 0.70f), "   (Tap panel to skip)");
         }
 
-        ImGui::Separator();
         ImGui::Spacing();
 
         const float footerReserve = minBtnH + UIManager::dp(ctx, 18.0f);
@@ -186,7 +188,7 @@ void ResultsScreen::render(ScreenContext& ctx) {
             const float rightW = std::max(UIManager::dp(ctx, 240.0f), availW - leftW - colGap);
 
             // -----------------------------------------------------------------
-            // Left Column: Giant Glowing Letter Rank Badge + Score Breakdown
+            // Left Column: Glowing Orbitron Rank Badge + Score Breakdown
             // -----------------------------------------------------------------
             if (ImGui::BeginChild("##ResultsLeftCol", ImVec2(leftW, 0.0f), false)) {
                 const float badgeSize = std::min(UIManager::dp(ctx, 108.0f),
@@ -203,45 +205,36 @@ void ResultsScreen::render(ScreenContext& ctx) {
                     (rankCol & ~IM_COL32_A_MASK) |
                     (static_cast<ImU32>(80 + 110 * pulseGlow) << IM_COL32_A_SHIFT);
 
-                // Outer glow + inner chamfered badge
-                UIManager::drawChamferedRect(
-                    draw,
-                    ImVec2(badgeP0.x - UIManager::dp(ctx, 3.0f), badgeP0.y - UIManager::dp(ctx, 3.0f)),
-                    ImVec2(badgeP1.x + UIManager::dp(ctx, 3.0f), badgeP1.y + UIManager::dp(ctx, 3.0f)),
-                    UIManager::dp(ctx, 16.0f),
-                    IM_COL32(0, 0, 0, 0),
-                    glowBorderCol,
-                    UIManager::dp(ctx, 2.5f));
-                UIManager::drawChamferedRect(draw,
-                                             badgeP0,
-                                             badgeP1,
-                                             UIManager::dp(ctx, 14.0f),
-                                             IM_COL32(14, 14, 34, 240),
-                                             rankCol,
-                                             UIManager::dp(ctx, 2.2f));
+                UIManager::drawGlassCard(draw,
+                                         badgeP0,
+                                         badgeP1,
+                                         UIManager::dp(ctx, 16.0f),
+                                         IM_COL32(28, 30, 62, 232),
+                                         IM_COL32(14, 14, 34, 244),
+                                         glowBorderCol,
+                                         UIManager::dp(ctx, 2.0f),
+                                         true);
 
                 const char* rankStr = ProgressionSystem::rankToString(rw.rank);
-                ImFont* font = ImGui::GetFont();
-                const float rankFontSz = ImGui::GetFontSize() * 3.1f * badgeScale;
-                const ImVec2 rankTxtSz = font->CalcTextSizeA(rankFontSz, 1000.0f, 0.0f, rankStr);
-                draw->AddText(font,
+                const float rankFontSz = baseFont * 2.9f * badgeScale;
+                const ImVec2 rankTxtSz = disp->CalcTextSizeA(rankFontSz, 1000.0f, 0.0f, rankStr);
+                draw->AddText(disp,
                               rankFontSz,
                               ImVec2(badgeP0.x + (badgeSize - rankTxtSz.x) * 0.5f,
-                                     badgeP0.y + (badgeSize - rankTxtSz.y) * 0.5f - UIManager::dp(ctx, 6.0f)),
+                                     badgeP0.y + (badgeSize - rankTxtSz.y) * 0.5f - UIManager::dp(ctx, 7.0f)),
                               rankCol,
                               rankStr);
 
                 const char* rankSub = isDnf ? "DNF" : "RANK";
-                const float subSz = ImGui::GetFontSize() * 0.85f;
-                const ImVec2 subTxtSz = font->CalcTextSizeA(subSz, 1000.0f, 0.0f, rankSub);
-                draw->AddText(font,
+                const float subSz = baseFont * 0.78f;
+                const ImVec2 subTxtSz = disp->CalcTextSizeA(subSz, 1000.0f, 0.0f, rankSub);
+                draw->AddText(disp,
                               subSz,
                               ImVec2(badgeP0.x + (badgeSize - subTxtSz.x) * 0.5f,
-                                     badgeP1.y - subTxtSz.y - UIManager::dp(ctx, 8.0f)),
+                                     badgeP1.y - subTxtSz.y - UIManager::dp(ctx, 9.0f)),
                               isDnf ? IM_COL32(255, 90, 105, 240) : IM_COL32(205, 225, 250, 200),
                               rankSub);
 
-                // Score & Accuracy immediately to the right of the Rank badge
                 ImGui::SameLine(0.0f, UIManager::dp(ctx, 14.0f));
                 ImGui::BeginGroup();
                 {
@@ -251,9 +244,9 @@ void ResultsScreen::render(ScreenContext& ctx) {
                     formatUintCommas(animScore, scoreCommas, sizeof(scoreCommas));
 
                     ImGui::TextColored(kMutedVec, "FINAL SCORE");
-                    ImGui::SetWindowFontScale(1.45f);
+                    ImGui::PushFont(disp);
                     ImGui::TextColored(kCyanVec, "%s", scoreCommas);
-                    ImGui::SetWindowFontScale(1.0f);
+                    ImGui::PopFont();
 
                     const float animAcc = accuracyPct * eased;
                     char accBuf[40];
@@ -272,9 +265,9 @@ void ResultsScreen::render(ScreenContext& ctx) {
                 ImGui::EndGroup();
 
                 ImGui::Spacing();
-                ImGui::Separator();
                 ImGui::Spacing();
 
+                // Hit breakdown glass card
                 const uint32_t animPerf =
                     static_cast<uint32_t>(std::lround(static_cast<float>(perfects) * eased));
                 const uint32_t animGood =
@@ -282,24 +275,42 @@ void ResultsScreen::render(ScreenContext& ctx) {
                 const uint32_t animMiss =
                     static_cast<uint32_t>(std::lround(static_cast<float>(misses) * eased));
 
+                const float hitCardH = UIManager::dp(ctx, runIn.obstacleHits > 0u ? 106.0f : 84.0f);
+                const ImVec2 hp0 = ImGui::GetCursorScreenPos();
+                const ImVec2 hp1(hp0.x + leftW - UIManager::dp(ctx, 4.0f), hp0.y + hitCardH);
+                ImGui::Dummy(ImVec2(leftW - UIManager::dp(ctx, 4.0f), hitCardH));
+                UIManager::drawGlassCard(draw,
+                                         hp0,
+                                         hp1,
+                                         UIManager::dp(ctx, 11.0f),
+                                         IM_COL32(18, 24, 52, 200),
+                                         IM_COL32(10, 13, 30, 215),
+                                         IM_COL32(115, 210, 255, 85),
+                                         1.0f,
+                                         false);
+
+                const float lineH = ImGui::GetTextLineHeightWithSpacing();
+                const float hx = hp0.x + UIManager::dp(ctx, 14.0f);
+                const float hy = hp0.y + UIManager::dp(ctx, 10.0f);
+
                 char perfBuf[40];
                 char goodBuf[40];
                 char missBuf[40];
-                std::snprintf(perfBuf, sizeof(perfBuf), "PERFECT: %u", static_cast<unsigned int>(animPerf));
-                std::snprintf(goodBuf, sizeof(goodBuf), "GOOD: %u", static_cast<unsigned int>(animGood));
-                std::snprintf(missBuf, sizeof(missBuf), "MISS: %u", static_cast<unsigned int>(animMiss));
+                std::snprintf(perfBuf, sizeof(perfBuf), "PERFECT  %u", static_cast<unsigned int>(animPerf));
+                std::snprintf(goodBuf, sizeof(goodBuf), "GOOD     %u", static_cast<unsigned int>(animGood));
+                std::snprintf(missBuf, sizeof(missBuf), "MISS     %u", static_cast<unsigned int>(animMiss));
 
-                ImGui::TextColored(kSuccessVec, "%s", perfBuf);
-                ImGui::TextColored(kGoldVec, "%s", goodBuf);
-                ImGui::TextColored(kDangerVec, "%s", missBuf);
+                draw->AddText(body, baseFont, ImVec2(hx, hy), IM_COL32(50, 245, 165, 255), perfBuf);
+                draw->AddText(body, baseFont, ImVec2(hx, hy + lineH), IM_COL32(255, 216, 60, 255), goodBuf);
+                draw->AddText(body, baseFont, ImVec2(hx, hy + lineH * 2.0f), IM_COL32(255, 76, 92, 255), missBuf);
 
                 if (runIn.obstacleHits > 0u) {
                     char hitBuf[48];
                     std::snprintf(hitBuf,
                                   sizeof(hitBuf),
-                                  "OBSTACLE HITS: %u",
+                                  "BARRIER HITS  %u",
                                   static_cast<unsigned int>(runIn.obstacleHits));
-                    ImGui::TextColored(kDangerVec, "%s", hitBuf);
+                    draw->AddText(body, baseFont, ImVec2(hx, hy + lineH * 3.0f), IM_COL32(255, 76, 92, 255), hitBuf);
                 }
             }
             ImGui::EndChild();
@@ -312,7 +323,7 @@ void ResultsScreen::render(ScreenContext& ctx) {
             if (ImGui::BeginChild("##ResultsRightCol", ImVec2(rightW, 0.0f), false)) {
                 UIManager::drawNeonHeading("REWARDS & PROGRESSION", kGoldVec);
 
-                const float valColX = rightW - std::max(UIManager::dp(ctx, 92.0f), 85.0f);
+                const float valColX = rightW - std::max(UIManager::dp(ctx, 96.0f), 85.0f);
                 auto rewardRow = [&](const char* label, uint32_t fullVal, const ImVec4& col) {
                     const uint32_t animVal =
                         static_cast<uint32_t>(std::lround(static_cast<float>(fullVal) * eased));
@@ -357,7 +368,6 @@ void ResultsScreen::render(ScreenContext& ctx) {
 
                 ImGui::Spacing();
 
-                // Animated Level XP Progress Bar
                 const uint32_t startLvl = std::max(1u, runIn.currentLevel);
                 const uint32_t endLvl = std::max(startLvl, rw.newLevel);
                 const uint64_t endReq = computeXpReq(endLvl);
@@ -400,7 +410,7 @@ void ResultsScreen::render(ScreenContext& ctx) {
                 char lvlHeader[96];
                 std::snprintf(lvlHeader,
                               sizeof(lvlHeader),
-                              "LVL %u  |  %s",
+                              "LV %u  ·  %s",
                               static_cast<unsigned int>(dispLvl),
                               milestone ? milestone : "Neon Runner");
                 ImGui::TextColored(kCyanVec, "%s", lvlHeader);
@@ -414,47 +424,48 @@ void ResultsScreen::render(ScreenContext& ctx) {
                 UIManager::drawNeonProgressBar(std::clamp(barFrac, 0.0f, 1.0f),
                                                ImVec2(ImGui::GetContentRegionAvail().x, UIManager::dp(ctx, 20.0f)),
                                                IM_COL32(0, 240, 255, 240),
-                                               IM_COL32(255, 0, 127, 240),
+                                               IM_COL32(255, 30, 140, 240),
                                                xpBarTxt);
 
-                // Animated Level-Up Celebration Banner when levelsGained > 0
                 if (rw.levelsGained > 0u) {
                     ImGui::Spacing();
                     const float bannerW = ImGui::GetContentRegionAvail().x;
-                    const float bannerH = UIManager::dp(ctx, 48.0f);
+                    const float bannerH = UIManager::dp(ctx, 46.0f);
                     const ImVec2 bp0 = ImGui::GetCursorScreenPos();
                     const ImVec2 bp1(bp0.x + bannerW, bp0.y + bannerH);
                     ImGui::Dummy(ImVec2(bannerW, bannerH));
 
                     const float celebPulse = 0.5f + 0.5f * std::sin(ctx.elapsedTimeSec * 6.5f);
-                    const ImU32 celebFill = IM_COL32(62, 14, 52, static_cast<int>(190 + 50 * celebPulse));
+                    const ImU32 celebTop = IM_COL32(84, 20, 68, static_cast<int>(195 + 45 * celebPulse));
+                    const ImU32 celebBot = IM_COL32(42, 12, 46, static_cast<int>(210 + 35 * celebPulse));
                     const ImU32 celebBorder = IM_COL32(255, 213, 0, static_cast<int>(180 + 75 * celebPulse));
                     ImDrawList* draw = ImGui::GetWindowDrawList();
-                    UIManager::drawChamferedRect(draw,
-                                                 bp0,
-                                                 bp1,
-                                                 UIManager::dp(ctx, 8.0f),
-                                                 celebFill,
-                                                 celebBorder,
-                                                 2.0f);
+                    UIManager::drawGlassCard(draw,
+                                             bp0,
+                                             bp1,
+                                             bannerH * 0.35f,
+                                             celebTop,
+                                             celebBot,
+                                             celebBorder,
+                                             1.8f,
+                                             true);
 
                     const char* newTitle = ProgressionSystem::milestoneTitleForLevel(endLvl);
                     char celebMsg[112];
                     std::snprintf(celebMsg,
                                   sizeof(celebMsg),
-                                  "LEVEL UP!  LVL %u -> %u   |   %s",
+                                  "LEVEL UP!  LV %u -> %u  ·  %s",
                                   static_cast<unsigned int>(startLvl),
                                   static_cast<unsigned int>(endLvl),
                                   newTitle ? newTitle : "");
-                    ImFont* font = ImGui::GetFont();
-                    float fSz = ImGui::GetFontSize() * 1.02f;
-                    ImVec2 txtSz = font->CalcTextSizeA(fSz, 10000.0f, 0.0f, celebMsg);
-                    const float maxTextW = std::max(40.0f, bannerW - UIManager::dp(ctx, 16.0f));
+                    float fSz = baseFont * 0.96f;
+                    ImVec2 txtSz = disp->CalcTextSizeA(fSz, 10000.0f, 0.0f, celebMsg);
+                    const float maxTextW = std::max(40.0f, bannerW - UIManager::dp(ctx, 18.0f));
                     if (txtSz.x > maxTextW) {
                         fSz *= (maxTextW / txtSz.x);
-                        txtSz = font->CalcTextSizeA(fSz, 10000.0f, 0.0f, celebMsg);
+                        txtSz = disp->CalcTextSizeA(fSz, 10000.0f, 0.0f, celebMsg);
                     }
-                    draw->AddText(font,
+                    draw->AddText(disp,
                                   fSz,
                                   ImVec2(bp0.x + (bannerW - txtSz.x) * 0.5f,
                                          bp0.y + (bannerH - txtSz.y) * 0.5f),
@@ -469,36 +480,34 @@ void ResultsScreen::render(ScreenContext& ctx) {
         ImGui::Separator();
         ImGui::Spacing();
 
-        // Bottom Action Buttons (>= 48dp touch height)
         const float gap = UIManager::dp(ctx, 10.0f);
         const float availW = ImGui::GetContentRegionAvail().x;
         const float btnW = std::max(UIManager::dp(ctx, 100.0f), (availW - gap * 3.0f) * 0.25f);
 
-        if (UIManager::neonButton("PLAY AGAIN", ImVec2(btnW, minBtnH), true)) {
+        if (UIManager::neonButton("PLAY AGAIN", ImVec2(btnW, minBtnH), true, true, NeonIcon::Restart)) {
             anyActionClicked = true;
             ctx.restartRaceRequested = true;
             ctx.requestScreen(ScreenId::Playing);
         }
         ImGui::SameLine(0.0f, gap);
-        if (UIManager::neonButton("CHANGE TRACK", ImVec2(btnW, minBtnH), false)) {
+        if (UIManager::neonButton("CHANGE TRACK", ImVec2(btnW, minBtnH), false, true, NeonIcon::Music)) {
             anyActionClicked = true;
             ctx.quitToMenuRequested = true;
             ctx.requestScreen(ScreenId::MusicHub);
         }
         ImGui::SameLine(0.0f, gap);
-        if (UIManager::neonButton("GARAGE", ImVec2(btnW, minBtnH), false)) {
+        if (UIManager::neonButton("GARAGE", ImVec2(btnW, minBtnH), false, true, NeonIcon::Car)) {
             anyActionClicked = true;
             ctx.quitToMenuRequested = true;
             ctx.requestScreen(ScreenId::Garage);
         }
         ImGui::SameLine(0.0f, gap);
-        if (UIManager::neonButton("MAIN MENU", ImVec2(btnW, minBtnH), false)) {
+        if (UIManager::neonButton("MAIN MENU", ImVec2(btnW, minBtnH), false, true, NeonIcon::BackChevron)) {
             anyActionClicked = true;
             ctx.quitToMenuRequested = true;
             ctx.requestScreen(ScreenId::MainMenu);
         }
 
-        // Tap anywhere on panel (outside footer buttons) to skip the 1.4s count-up animation
         if (rawT < 1.0f && !anyActionClicked &&
             ImGui::IsWindowHovered(ImGuiHoveredFlags_ChildWindows) &&
             ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {

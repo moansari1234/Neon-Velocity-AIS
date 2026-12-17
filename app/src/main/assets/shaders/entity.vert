@@ -21,8 +21,10 @@ layout(std140) uniform SceneUniforms {
     vec4 uEffectParams;
 };
 
+out vec3 vLocalPos;
 out vec3 vWorldPos;
 out vec3 vNormal;
+out vec2 vUv;
 out float vLocalZ;
 out float vEmissiveMask;
 out vec4 vInstColor;
@@ -51,8 +53,10 @@ void main() {
     vLocalZ = world.z;
     vec3 bent = applyTrackCurve(world);
 
+    vLocalPos = aPos;
     vWorldPos = bent;
     vNormal = normalize(rotateY(aNormal, yaw));
+    vUv = aUv;
     vEmissiveMask = aEmissiveMask;
     vInstColor = aInstColor;
     vIsObstacle = aInstExtra.y;

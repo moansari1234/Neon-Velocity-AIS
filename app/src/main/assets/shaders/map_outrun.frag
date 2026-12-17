@@ -32,7 +32,7 @@ layout(location = 1) out vec4 emissiveColor;
 
 float aaGridLine(float coord, float halfWidth) {
     float f = abs(fract(coord - 0.5) - 0.5);
-    float fw = max(fwidth(coord), 0.0005);
+    float fw = max(fwidth(coord), 0.0006);
     float line = 1.0 - smoothstep(halfWidth - fw, halfWidth + fw, f);
     return line * clamp(1.0 - fw * 0.85, 0.0, 1.0);
 }
@@ -43,6 +43,18 @@ vec3 safeNormalize(vec3 v) {
 }
 
 void main() {
+    // Compute derivatives in uniform control flow
+    float wireX = aaGridLine(vUv.x, 0.036);
+    float wireY = aaGridLine(vUv.y, 0.036);
+    float wireDiag = aaGridLine(vUv.x - vUv.y, 0.025);
+    float ledCoord = vUv.y * 16.0;
+    float ledFw = max(fwidth(ledCoord), 0.002);
+    float trunkRing = aaGridLine(vUv.y, 0.07);
+    float trunkRib = aaGridLine(vUv.x * 6.0, 0.075);
+    float frondLeaf = aaGridLine((vUv.x * 9.0) - abs(vUv.y - 0.5) * 4.5, 0.085);
+    float frondEdge = smoothstep(0.36, 0.48, abs(vUv.y - 0.5));
+    float frondSpine = 1.0 - smoothstep(0.025, 0.08, abs(vUv.y - 0.5));
+
     vec3 N = safeNormalize(vNormal);
     vec3 V = safeNormalize(uCameraPos.xyz - vWorldPos);
     float fresnel = pow(max(1.0 - max(dot(N, V), 0.0), 0.0001), 2.5);
@@ -50,85 +62,66 @@ void main() {
 
     vec3 primary = uPrimaryColor.rgb * vInstColor.rgb;
     vec3 secondary = uSecondaryColor.rgb * vInstColor.rgb;
+    vec3 violetWire = mix(primary, vec3(0.72, 0.22, 1.0), 0.55);
     float emissiveScale = max(0.5, vInstColor.a);
 
     vec3 lit = vec3(0.0);
     vec3 glowOut = vec3(0.0);
     float dist = max(0.0, -vLocalZ);
-    vec3 fogColor = mix(vec3(0.22, 0.03, 0.28), uPrimaryColor.rgb * 0.42, 0.55);
+    vec3 fogColor = mix(vec3(0.18, 0.03, 0.28), uPrimaryColor.rgb * 0.36, 0.50);
 
     if (vDrawMode < 0.5) {
-        // Backdrop: Distant mountain horizon arch + segmented sun corona frame
-        if (vEmissiveMask > 1.3) {
-            float segPulse = 0.85 + 0.55 * uAudioStats.x + 0.35 * uTimeParams.w + 0.30 * overdrive;
-            vec3 gold = vec3(1.0, 0.84, 0.20);
-            vec3 coronaCol = mix(primary, mix(gold, secondary, 0.25), clamp(vUv.y, 0.0, 1.0));
-            lit = coronaCol * segPulse;
-            glowOut = coronaCol * segPulse * 1.15;
-        } else {
-            float lineX = aaGridLine(vUv.x, 0.048);
-            float lineY = aaGridLine(vUv.y, 0.048);
-            float lineDiag = aaGridLine(vUv.x - vUv.y, 0.034);
-            float wire = max(lineX, max(lineY, lineDiag * 0.85));
-
-            float peakGrad = clamp(vLocalPos.y / 36.0, 0.0, 1.0);
-            vec3 ridgeCol = mix(primary, secondary, 0.30 + 0.45 * peakGrad);
-            float pulse = 0.90 + 0.45 * uAudioStats.y + 0.30 * uTimeParams.w;
-            vec3 darkBody = vec3(0.022, 0.012, 0.058) + primary * 0.04 * (1.0 - peakGrad);
-            lit = darkBody + ridgeCol * wire * pulse;
-            glowOut = ridgeCol * wire * pulse * 0.95;
-        }
+        // Backdrop: Distant deep-indigo wireframe mountain horizon arch
+        float wire = max(wireX, max(wireY, wireDiag * 0.72));
+        float peakGrad = clamp(vLocalPos.y / 34.0, 0.0, 1.0);
+        vec3 ridgeCol = mix(violetWire, primary, 0.25 + 0.55 * peakGrad);
+        float pulse = 0.92 + 0.40 * uAudioStats.y + 0.25 * uTimeParams.w;
+        vec3 darkBody = vec3(0.016, 0.012, 0.044) + violetWire * 0.03 * (1.0 - peakGrad);
+        lit = darkBody + ridgeCol * wire * pulse * 1.15;
+        glowOut = ridgeCol * wire * pulse * 1.05;
     } else if (vDrawMode < 1.5) {
-        // Secondary: 32-band horizon equalizer silhouettes
-        float ledCoord = vUv.y * 16.0;
+        // Secondary: Sleek flanking horizon equalizer silhouettes
         float ledCell = abs(fract(ledCoord) - 0.5);
-        float ledFw = max(fwidth(ledCoord), 0.002);
         float ledSeg = 1.0 - smoothstep(0.36 - ledFw, 0.36 + ledFw, ledCell);
-
-        vec3 barGrad = mix(primary, secondary, clamp(vUv.y * 1.1, 0.0, 1.0));
-        float capBoost = smoothstep(0.84, 1.0, vUv.y);
-        barGrad = mix(barGrad, vec3(1.0, 0.95, 0.85), capBoost * 0.45);
-        float intensity = (0.75 + 0.95 * vFftLevel + 0.35 * uTimeParams.w + 0.35 * overdrive) * (0.45 + 0.55 * ledSeg);
-
+        vec3 barGrad = mix(violetWire, primary, clamp(vUv.y * 1.1, 0.0, 1.0));
+        float intensity = (0.55 + 0.75 * vFftLevel + 0.28 * uTimeParams.w) * (0.45 + 0.55 * ledSeg);
         lit = barGrad * intensity;
-        glowOut = barGrad * intensity * 1.05;
+        glowOut = barGrad * intensity * 0.85;
     } else if (vDrawMode < 2.5) {
-        // Corridor Prop: Stylized neon palm trees
+        // Corridor Prop: Slender wireframe neon palm trees
         if (vEmissiveMask < 0.5) {
-            vec3 L = safeNormalize(vec3(0.15, 0.55, -0.80));
-            float ndl = max(dot(N, L), 0.0);
-            lit = vec3(0.032, 0.020, 0.068) * (0.45 + 0.55 * ndl)
-                + primary * fresnel * (0.45 + 0.30 * vFftLevel);
-            glowOut = vec3(0.0);
+            float trunkWire = max(trunkRing * 0.85, trunkRib);
+            vec3 trunkGlow = mix(primary, vec3(0.85, 0.24, 1.0), 0.40) *
+                             (0.85 + 0.40 * vFftLevel + 0.30 * uTimeParams.w);
+            lit = vec3(0.018, 0.012, 0.042) + trunkGlow * (trunkWire + fresnel * 0.35);
+            glowOut = trunkGlow * trunkWire * 0.90;
         } else if (vEmissiveMask < 1.2) {
             float ringPulse = (1.10 + 0.50 * vFftLevel + 0.35 * uTimeParams.w) * emissiveScale;
-            vec3 ringCol = secondary * ringPulse;
+            vec3 ringCol = primary * ringPulse;
             lit = ringCol;
             glowOut = ringCol;
         } else {
+            // Feathery wireframe palm fronds with glowing ribs, edge & spine
+            float wireframe = max(frondSpine, max(frondEdge * 0.95, frondLeaf * 0.92));
             float tipBlend = clamp(vUv.x, 0.0, 1.0);
-            float edge = smoothstep(0.30, 0.50, abs(vUv.y - 0.5));
-            vec3 frondCol = mix(primary, secondary, tipBlend * 0.85);
-            float pulse = (0.95 + 0.65 * vFftLevel + 0.40 * uTimeParams.w + 0.35 * overdrive) * emissiveScale;
-            lit = frondCol * pulse * (0.85 + 0.40 * edge);
-            glowOut = frondCol * pulse * (0.95 + 0.35 * edge);
+            vec3 frondCol = mix(primary, mix(vec3(0.88, 0.28, 1.0), secondary, 0.15), tipBlend * 0.55);
+            float pulse = (0.95 + 0.55 * vFftLevel + 0.35 * uTimeParams.w + 0.35 * overdrive) * emissiveScale;
+            vec3 darkLeaf = vec3(0.03, 0.01, 0.06);
+            lit = mix(darkLeaf, frondCol * pulse * 1.35, 0.22 + 0.78 * wireframe);
+            glowOut = frondCol * pulse * (0.25 + 0.95 * wireframe);
         }
 
         float fog = smoothstep(145.0, 218.0, dist);
         lit = mix(lit, fogColor, fog);
         glowOut *= (1.0 - fog);
     } else {
-        // Corridor Aux Prop: Seamless 29-unit wireframe mountain chunks
-        float lineX = aaGridLine(vUv.x, 0.045);
-        float lineY = aaGridLine(vUv.y, 0.045);
-        float lineDiag = aaGridLine(vUv.x - vUv.y, 0.032);
-        float wire = max(lineX, max(lineY, lineDiag * 0.85));
-
+        // Corridor Aux Prop: Seamless 29-unit wireframe mountain ridges flanking road
+        float wire = max(wireX, max(wireY, wireDiag * 0.75));
         float heightGrad = clamp(vLocalPos.y / 14.0, 0.0, 1.0);
-        vec3 ridgeCol = mix(primary, secondary, 0.25 + 0.65 * heightGrad);
-        float pulse = (0.85 + 0.55 * vFftLevel + 0.35 * uTimeParams.w + 0.35 * overdrive) * emissiveScale;
+        vec3 ridgeCol = mix(violetWire, primary, 0.25 + 0.55 * heightGrad);
+        float pulse = (0.95 + 0.45 * vFftLevel + 0.30 * uTimeParams.w + 0.35 * overdrive) * emissiveScale;
 
-        lit = vec3(0.020, 0.014, 0.052) + ridgeCol * wire * pulse;
+        lit = vec3(0.016, 0.012, 0.044) + ridgeCol * wire * pulse * 1.15;
         glowOut = ridgeCol * wire * pulse * 1.05;
 
         float fog = smoothstep(160.0, 214.0, dist);

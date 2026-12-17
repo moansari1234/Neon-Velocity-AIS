@@ -507,6 +507,7 @@ bool Renderer::createGpuResources(AAssetManager* assetManager) {
         !entityShader_.loadFromAssets(assetManager, "shaders/entity.vert", "shaders/entity.frag")) {
         return false;
     }
+    locRoadCarReflect_ = roadShader_.uniformLocation("uCarReflect");
 
     glGenBuffers(1, &sceneUbo_);
     glBindBuffer(GL_UNIFORM_BUFFER, sceneUbo_);
@@ -584,6 +585,7 @@ void Renderer::destroyGpuResources() noexcept {
             roadShader_.destroy();
             vehicleShader_.destroy();
             entityShader_.destroy();
+            locRoadCarReflect_ = -1;
 
             if (spectrumUbo_ != 0) {
                 glDeleteBuffers(1, &spectrumUbo_);
@@ -769,6 +771,13 @@ void Renderer::renderScene(const VehicleController& vehicle,
 
     // 1c. Curved 3-Lane Neon Highway (Opaque on Maps 1-4, Transparent Glass/Neon on Map 5)
     roadShader_.bind();
+    if (locRoadCarReflect_ >= 0) {
+        glUniform4f(locRoadCarReflect_,
+                    carX,
+                    score.overdriveFactor,
+                    glm::radians(carRollDeg),
+                    vehicle.forwardSpeed() / 48.0f);
+    }
     if (mapAsset.roadTransparent) {
         glEnable(GL_BLEND);
         glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
@@ -940,7 +949,7 @@ void Renderer::renderScene(const VehicleController& vehicle,
     // -----------------------------------------------------------------------
     BloomConfig bloomCfg;
     bloomCfg.tier = tier;
-    bloomCfg.bloomIntensity = (tier == GraphicsTier::Low) ? 0.72f : 0.85f;
+    bloomCfg.bloomIntensity = (tier == GraphicsTier::Low) ? 0.76f : 0.96f;
     bloomCfg.overdriveFactor = score.overdriveFactor;
     bloomCfg.hitFlashFactor = score.hitFlashFactor;
     bloomCfg.chromaticAberrationMax = (tier == GraphicsTier::High) ? 0.004f : 0.0f;

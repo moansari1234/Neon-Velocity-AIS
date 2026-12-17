@@ -119,6 +119,7 @@ void ParticleSystem::emitBurst(const ParticleEmitParams& baseParams, uint32_t co
         p.size = std::max(0.04f, baseParams.size * (0.75f + 0.50f * nextRand01()));
         p.drag = baseParams.drag;
         p.gravity = baseParams.gravity;
+        p.isStreak = false;
         p.active = true;
     }
 }
@@ -146,6 +147,7 @@ void ParticleSystem::emitSparks(const glm::vec3& origin,
         p.size = 0.14f + 0.16f * nextRand01();
         p.drag = 1.4f;
         p.gravity = 24.0f;
+        p.isStreak = false;
         p.active = true;
     }
 }
@@ -173,6 +175,7 @@ void ParticleSystem::emitOrbBurst(const glm::vec3& origin,
         p.size = (isPerfect ? 0.28f : 0.20f) * (0.80f + 0.40f * nextRand01());
         p.drag = 3.6f;
         p.gravity = 4.0f;
+        p.isStreak = false;
         p.active = true;
     }
 }
@@ -185,15 +188,16 @@ void ParticleSystem::emitWheelTrail(const glm::vec3& leftPos,
     const std::array<glm::vec3, 2> wheels = {leftPos, rightPos};
     for (const glm::vec3& wp : wheels) {
         ParticleSlot& p = allocateSlot();
-        p.pos = wp + glm::vec3(nextRandSigned() * 0.05f, 0.06f, 0.0f);
-        p.vel = glm::vec3(nextRandSigned() * 0.25f, 0.18f + 0.25f * od, 0.0f);
-        p.color = glm::mix(color, glm::vec4(1.0f, 0.85f, 0.25f, 1.0f), od * 0.35f);
-        p.color.a = 0.85f + 0.65f * od;
-        p.maxLife = 0.16f + 0.12f * od;
+        p.pos = wp + glm::vec3(nextRandSigned() * 0.03f, 0.03f, 0.0f);
+        p.vel = glm::vec3(nextRandSigned() * 0.12f, 0.08f + 0.14f * od, 0.0f);
+        p.color = glm::mix(color, glm::vec4(1.0f, 0.85f, 0.25f, 1.0f), od * 0.30f);
+        p.color.a = 0.72f + 0.55f * od;
+        p.maxLife = 0.18f + 0.12f * od;
         p.lifeRemaining = p.maxLife;
-        p.size = 0.22f + 0.14f * od;
-        p.drag = 0.5f;
+        p.size = 0.24f + 0.14f * od;
+        p.drag = 0.4f;
         p.gravity = 0.0f;
+        p.isStreak = true;
         p.active = true;
     }
 }
@@ -336,9 +340,10 @@ void ParticleSystem::render(const glm::mat4& /*viewProj*/,
         }
         const float t = std::clamp(p.lifeRemaining / p.maxLife, 0.0f, 1.0f);
         const float sizeScale = p.size * (0.45f + 0.55f * t);
+        const float encodedSize = p.isStreak ? -sizeScale : sizeScale;
         const float alphaFade = t * t * p.color.a;
         gpuBuffer_[instanceCount++] = ParticleInstanceGpu{
-            glm::vec4(p.pos, sizeScale),
+            glm::vec4(p.pos, encodedSize),
             glm::vec4(p.color.r, p.color.g, p.color.b, alphaFade),
         };
     }

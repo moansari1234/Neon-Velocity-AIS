@@ -177,7 +177,7 @@ void Engine::run(android_app* app) {
                     particles_.setGraphicsTier(profile_.settings.graphicsTier);
                     renderer_.setGraphicsTier(profile_.settings.graphicsTier);
                     uiManager_.init(renderer_.width(), renderer_.height(),
-                                    renderer_.densityScale());
+                                    renderer_.densityScale(), bridge_.assetManager());
                     syncCustomVehicleColorsToRenderer();
                 } else {
                     hasWindow_ = false;
@@ -309,7 +309,7 @@ void Engine::onAppCmd(android_app* app, int32_t cmd) {
                     particles_.setGraphicsTier(profile_.settings.graphicsTier);
                     renderer_.setGraphicsTier(profile_.settings.graphicsTier);
                     uiManager_.init(renderer_.width(), renderer_.height(),
-                                    renderer_.densityScale());
+                                    renderer_.densityScale(), bridge_.assetManager());
                     syncCustomVehicleColorsToRenderer();
                     syncForegroundAudioState();
                 } else {
@@ -1631,8 +1631,8 @@ void Engine::tickAndRender(android_app* app) {
             }
 
             trailEmitAccumSec_ += kFixedDt;
-            if (trailEmitAccumSec_ >= 0.022f) {
-                trailEmitAccumSec_ -= 0.022f;
+            if (trailEmitAccumSec_ >= 0.010f) {
+                trailEmitAccumSec_ -= 0.010f;
                 const float carX = vehicle_.positionX();
                 const PaletteColors palCols = Catalog::resolvePaletteColors(
                     activePaletteId_,
@@ -1647,9 +1647,12 @@ void Engine::tickAndRender(android_app* app) {
                     const glm::vec3 centerRear(carX, 0.24f, 1.66f);
                     particles_.emitWheelTrail(centerRear, centerRear, trailCol, 0.0f);
                 } else {
-                    const glm::vec3 leftRear(carX - 0.94f, 0.14f, 1.45f);
-                    const glm::vec3 rightRear(carX + 0.94f, 0.14f, 1.45f);
+                    const glm::vec3 leftRear(carX - 0.96f, 0.14f, 1.48f);
+                    const glm::vec3 rightRear(carX + 0.96f, 0.14f, 1.48f);
                     particles_.emitWheelTrail(leftRear, rightRear, trailCol, 0.0f);
+                    const glm::vec3 leftEx(carX - 0.49f, 0.24f, 2.18f);
+                    const glm::vec3 rightEx(carX + 0.49f, 0.24f, 2.18f);
+                    particles_.emitWheelTrail(leftEx, rightEx, trailCol, 0.0f);
                 }
             }
 
@@ -1671,10 +1674,10 @@ void Engine::tickAndRender(android_app* app) {
 
             raceSession_.step(raceAudioTime, kFixedDt, vehicle_.targetLane());
 
-            // Continuous light trails streaming behind rear tires (single central ribbon for Pulse-X hoverbike)
+            // Continuous light trails streaming behind rear tires & exhausts (single central ribbon for Pulse-X)
             trailEmitAccumSec_ += kFixedDt;
-            if (trailEmitAccumSec_ >= 0.018f) {
-                trailEmitAccumSec_ -= 0.018f;
+            if (trailEmitAccumSec_ >= 0.009f) {
+                trailEmitAccumSec_ -= 0.009f;
                 const float carX = vehicle_.positionX();
                 const PaletteColors palCols = Catalog::resolvePaletteColors(
                     activePaletteId_,
@@ -1689,9 +1692,12 @@ void Engine::tickAndRender(android_app* app) {
                     const glm::vec3 centerRear(carX, 0.24f, 1.66f);
                     particles_.emitWheelTrail(centerRear, centerRear, trailCol, overdriveFactor);
                 } else {
-                    const glm::vec3 leftRear(carX - 0.94f, 0.14f, 1.45f);
-                    const glm::vec3 rightRear(carX + 0.94f, 0.14f, 1.45f);
+                    const glm::vec3 leftRear(carX - 0.96f, 0.14f, 1.48f);
+                    const glm::vec3 rightRear(carX + 0.96f, 0.14f, 1.48f);
                     particles_.emitWheelTrail(leftRear, rightRear, trailCol, overdriveFactor);
+                    const glm::vec3 leftEx(carX - 0.49f, 0.24f, 2.18f);
+                    const glm::vec3 rightEx(carX + 0.49f, 0.24f, 2.18f);
+                    particles_.emitWheelTrail(leftEx, rightEx, trailCol, overdriveFactor);
                 }
             }
 

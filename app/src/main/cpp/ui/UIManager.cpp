@@ -3,17 +3,25 @@
 #include "core/InputManager.hpp"
 #include "gameplay/VehicleController.hpp"
 
+#ifdef __ANDROID__
+#include <android/asset_manager.h>
+#endif
+
 #include <imgui.h>
 #include <imgui_impl_opengl3.h>
 
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <cstring>
 
 namespace neon {
 
 namespace {
 constexpr const char* kLaneNames[3] = {"LEFT", "CENTER", "RIGHT"};
+
+ImFont* gBodyFont = nullptr;
+ImFont* gDisplayFont = nullptr;
 
 const char* findRenderedTextEnd(const char* text) noexcept {
     if (!text) {
@@ -28,13 +36,116 @@ const char* findRenderedTextEnd(const char* text) noexcept {
     }
     return p;
 }
+
+#ifdef __ANDROID__
+ImFont* loadAssetFont(ImGuiIO& io,
+                      AAssetManager* assetManager,
+                      const char* assetPath,
+                      float rasterPx,
+                      float logicalPx) noexcept {
+    if (!assetManager || !assetPath) {
+        return nullptr;
+    }
+    AAsset* asset = AAssetManager_open(assetManager, assetPath, AASSET_MODE_BUFFER);
+    if (!asset) {
+        return nullptr;
+    }
+    const off_t len = AAsset_getLength(asset);
+    if (len <= 0 || len > 8 * 1024 * 1024) {
+        AAsset_close(asset);
+        return nullptr;
+    }
+
+    void* buffer = IM_ALLOC(static_cast<size_t>(len));
+    if (!buffer) {
+        AAsset_close(asset);
+        return nullptr;
+    }
+    const int bytesRead = AAsset_read(asset, buffer, static_cast<size_t>(len));
+    AAsset_close(asset);
+    if (bytesRead != static_cast<int>(len)) {
+        IM_FREE(buffer);
+        return nullptr;
+    }
+
+    ImFontConfig cfg;
+    cfg.FontDataOwnedByAtlas = true;
+    cfg.OversampleH = 2;
+    cfg.OversampleV = 2;
+    cfg.PixelSnapH = false;
+    ImFont* font = io.Fonts->AddFontFromMemoryTTF(buffer, static_cast<int>(len), rasterPx, &cfg);
+    if (font != nullptr && rasterPx > 0.0f) {
+        font->Scale = logicalPx / rasterPx;
+    }
+    return font;
+}
+#endif
+
+ImU32 scaleAlpha(ImU32 col, float mult) noexcept {
+    const float a = static_cast<float>((col >> IM_COL32_A_SHIFT) & 0xFFu);
+    const auto newA = static_cast<ImU32>(std::clamp(a * mult, 0.0f, 255.0f));
+    return (col & ~IM_COL32_A_MASK) | (newA << IM_COL32_A_SHIFT);
+}
+
+void formatCompactCredits(uint64_t val, char* buf, std::size_t cap) noexcept {
+    if (!buf || cap == 0u) {
+        return;
+    }
+    char raw[32];
+    const int len = std::snprintf(raw, sizeof(raw), "%llu", static_cast<unsigned long long>(val));
+    if (len <= 0) {
+        std::snprintf(buf, cap, "0");
+        return;
+    }
+    char rev[44];
+    std::size_t r = 0u;
+    int digits = 0;
+    for (int i = len - 1; i >= 0 && r + 1u < sizeof(rev); --i) {
+        if (digits > 0 && (digits % 3) == 0) {
+            rev[r++] = ',';
+        }
+        rev[r++] = raw[i];
+        ++digits;
+    }
+    const std::size_t outLen = std::min(r, cap - 1u);
+    for (std::size_t i = 0; i < outLen; ++i) {
+        buf[i] = rev[r - 1u - i];
+    }
+    buf[outLen] = '\0';
+}
+
 }  // namespace
 
 UIManager::~UIManager() {
     shutdown();
 }
 
-bool UIManager::init(int32_t widthPx, int32_t heightPx, float densityScale) {
+void UIManager::loadFonts(AAssetManager* assetManager) noexcept {
+    ImGuiIO& io = ImGui::GetIO();
+    io.Fonts->Clear();
+    gBodyFont = nullptr;
+    gDisplayFont = nullptr;
+
+#ifdef __ANDROID__
+    gBodyFont = loadAssetFont(io, assetManager, "fonts/rajdhani.ttf", 34.0f, 17.5f);
+    gDisplayFont = loadAssetFont(io, assetManager, "fonts/orbitron.ttf", 48.0f, 18.0f);
+#else
+    (void)assetManager;
+#endif
+
+    if (gBodyFont == nullptr) {
+        gBodyFont = io.Fonts->AddFontDefault();
+    }
+    if (gDisplayFont == nullptr) {
+        gDisplayFont = gBodyFont;
+    }
+    io.FontDefault = gBodyFont;
+}
+
+bool UIManager::init(int32_t widthPx,
+                     int32_t heightPx,
+                     float densityScale,
+                     AAssetManager* assetManager) {
     shutdown();
 
     IMGUI_CHECKVERSION();
@@ -44,10 +155,13 @@ bool UIManager::init(int32_t widthPx, int32_t heightPx, float densityScale) {
     io.LogFilename = nullptr;
     io.ConfigFlags |= ImGuiConfigFlags_IsTouchScreen;
 
+    loadFonts(assetManager);
     setViewport(widthPx, heightPx, densityScale);
     applySynthwaveTheme(densityScale_);
 
     if (!ImGui_ImplOpenGL3_Init("#version 300 es")) {
+        gBodyFont = nullptr;
+        gDisplayFont = nullptr;
         ImGui::DestroyContext();
         return false;
     }
@@ -79,6 +193,8 @@ void UIManager::shutdown() noexcept {
         ImGui::DestroyContext();
         initialized_ = false;
     }
+    gBodyFont = nullptr;
+    gDisplayFont = nullptr;
     hasEnteredInitialScreen_ = false;
     activeScreenId_ = ScreenId::Title;
     for (auto& rect : interactiveRects_) {
@@ -105,50 +221,59 @@ bool UIManager::isPointInsideUi(float x, float y) const noexcept {
     return false;
 }
 
+ImFont* UIManager::displayFont() noexcept {
+    return gDisplayFont ? gDisplayFont : ImGui::GetFont();
+}
+
+ImFont* UIManager::bodyFont() noexcept {
+    return gBodyFont ? gBodyFont : ImGui::GetFont();
+}
+
 void UIManager::applySynthwaveTheme(float densityScale) noexcept {
     ImGui::StyleColorsDark();
     ImGuiStyle& style = ImGui::GetStyle();
     style = ImGuiStyle{};
 
-    style.WindowRounding = 0.0f;
-    style.ChildRounding = 2.0f;
-    style.FrameRounding = 2.0f;
-    style.GrabRounding = 2.0f;
-    style.PopupRounding = 2.0f;
-    style.ScrollbarRounding = 2.0f;
-    style.WindowBorderSize = 1.5f;
+    style.WindowRounding = 12.0f;
+    style.ChildRounding = 10.0f;
+    style.FrameRounding = 8.0f;
+    style.GrabRounding = 8.0f;
+    style.PopupRounding = 10.0f;
+    style.ScrollbarRounding = 8.0f;
+    style.WindowBorderSize = 1.0f;
     style.FrameBorderSize = 1.0f;
-    style.WindowPadding = ImVec2(12.0f, 10.0f);
-    style.FramePadding = ImVec2(10.0f, 7.0f);
-    style.ItemSpacing = ImVec2(8.0f, 6.0f);
-    style.ScrollbarSize = 14.0f;
+    style.WindowPadding = ImVec2(14.0f, 12.0f);
+    style.FramePadding = ImVec2(12.0f, 8.0f);
+    style.ItemSpacing = ImVec2(10.0f, 8.0f);
+    style.ScrollbarSize = 10.0f;
 
     const float scale = std::clamp(densityScale * 0.72f, 1.0f, 2.5f);
     style.ScaleAllSizes(scale);
 
     ImVec4* colors = style.Colors;
-    colors[ImGuiCol_WindowBg] = ImVec4(0.039f, 0.043f, 0.094f, 0.80f);       // #0A0B18CC
-    colors[ImGuiCol_ChildBg] = ImVec4(0.047f, 0.055f, 0.125f, 0.55f);
-    colors[ImGuiCol_PopupBg] = ImVec4(0.039f, 0.043f, 0.094f, 0.94f);
-    colors[ImGuiCol_Border] = ImVec4(0.00f, 0.941f, 1.00f, 0.78f);          // Electric Cyan
+    colors[ImGuiCol_WindowBg] = ImVec4(0.039f, 0.051f, 0.118f, 0.84f);
+    colors[ImGuiCol_ChildBg] = ImVec4(0.035f, 0.047f, 0.110f, 0.00f);
+    colors[ImGuiCol_PopupBg] = ImVec4(0.047f, 0.059f, 0.137f, 0.96f);
+    colors[ImGuiCol_Border] = ImVec4(0.45f, 0.82f, 1.00f, 0.34f);
+    colors[ImGuiCol_Separator] = ImVec4(0.45f, 0.82f, 1.00f, 0.22f);
     colors[ImGuiCol_Text] = ImVec4(0.95f, 0.97f, 1.00f, 1.00f);
-    colors[ImGuiCol_TextDisabled] = ImVec4(0.55f, 0.60f, 0.72f, 0.70f);
-    colors[ImGuiCol_FrameBg] = ImVec4(0.08f, 0.09f, 0.20f, 0.88f);
-    colors[ImGuiCol_FrameBgHovered] = ImVec4(0.14f, 0.16f, 0.34f, 0.94f);
-    colors[ImGuiCol_FrameBgActive] = ImVec4(0.22f, 0.10f, 0.34f, 0.96f);
-    colors[ImGuiCol_Button] = ImVec4(0.14f, 0.07f, 0.24f, 0.90f);
-    colors[ImGuiCol_ButtonHovered] = ImVec4(1.00f, 0.00f, 0.498f, 0.85f);   // Hot Magenta
-    colors[ImGuiCol_ButtonActive] = ImVec4(0.00f, 0.941f, 1.00f, 0.85f);
+    colors[ImGuiCol_TextDisabled] = ImVec4(0.55f, 0.62f, 0.76f, 0.72f);
+    colors[ImGuiCol_FrameBg] = ImVec4(0.07f, 0.09f, 0.20f, 0.85f);
+    colors[ImGuiCol_FrameBgHovered] = ImVec4(0.12f, 0.16f, 0.32f, 0.92f);
+    colors[ImGuiCol_FrameBgActive] = ImVec4(0.18f, 0.12f, 0.34f, 0.95f);
+    colors[ImGuiCol_Button] = ImVec4(0.11f, 0.13f, 0.28f, 0.90f);
+    colors[ImGuiCol_ButtonHovered] = ImVec4(0.96f, 0.12f, 0.54f, 0.82f);
+    colors[ImGuiCol_ButtonActive] = ImVec4(0.00f, 0.90f, 1.00f, 0.82f);
     colors[ImGuiCol_SliderGrab] = ImVec4(0.00f, 0.941f, 1.00f, 0.95f);
-    colors[ImGuiCol_SliderGrabActive] = ImVec4(1.00f, 0.00f, 0.498f, 1.00f);
+    colors[ImGuiCol_SliderGrabActive] = ImVec4(1.00f, 0.08f, 0.54f, 1.00f);
     colors[ImGuiCol_CheckMark] = ImVec4(0.00f, 0.941f, 1.00f, 1.00f);
-    colors[ImGuiCol_Header] = ImVec4(1.00f, 0.00f, 0.498f, 0.65f);
-    colors[ImGuiCol_HeaderHovered] = ImVec4(1.00f, 0.00f, 0.498f, 0.85f);
-    colors[ImGuiCol_HeaderActive] = ImVec4(0.00f, 0.941f, 1.00f, 0.80f);
-    colors[ImGuiCol_TitleBgActive] = ImVec4(0.10f, 0.04f, 0.20f, 0.95f);
-    colors[ImGuiCol_ScrollbarBg] = ImVec4(0.04f, 0.04f, 0.10f, 0.60f);
-    colors[ImGuiCol_ScrollbarGrab] = ImVec4(0.00f, 0.941f, 1.00f, 0.45f);
-    colors[ImGuiCol_ScrollbarGrabHovered] = ImVec4(1.00f, 0.00f, 0.498f, 0.75f);
+    colors[ImGuiCol_Header] = ImVec4(1.00f, 0.08f, 0.54f, 0.58f);
+    colors[ImGuiCol_HeaderHovered] = ImVec4(1.00f, 0.08f, 0.54f, 0.80f);
+    colors[ImGuiCol_HeaderActive] = ImVec4(0.00f, 0.941f, 1.00f, 0.78f);
+    colors[ImGuiCol_TitleBgActive] = ImVec4(0.08f, 0.05f, 0.18f, 0.95f);
+    colors[ImGuiCol_ScrollbarBg] = ImVec4(0.04f, 0.05f, 0.12f, 0.35f);
+    colors[ImGuiCol_ScrollbarGrab] = ImVec4(0.00f, 0.941f, 1.00f, 0.38f);
+    colors[ImGuiCol_ScrollbarGrabHovered] = ImVec4(1.00f, 0.08f, 0.54f, 0.72f);
 
     ImGui::GetIO().FontGlobalScale = scale;
 }
@@ -259,6 +384,231 @@ void UIManager::recordWindowInteractive(ScreenContext& ctx) noexcept {
     ctx.addInteractiveRect(pos.x, pos.y, pos.x + size.x, pos.y + size.y);
 }
 
+void UIManager::drawVectorIcon(ImDrawList* draw,
+                               NeonIcon icon,
+                               const ImVec2& center,
+                               float radius,
+                               ImU32 color,
+                               float thickness) noexcept {
+    if (!draw || icon == NeonIcon::None || radius <= 1.0f) {
+        return;
+    }
+    const float r = radius;
+    switch (icon) {
+        case NeonIcon::None:
+            break;
+
+        case NeonIcon::Play: {
+            const ImVec2 a(center.x - r * 0.42f, center.y - r * 0.62f);
+            const ImVec2 b(center.x + r * 0.68f, center.y);
+            const ImVec2 c(center.x - r * 0.42f, center.y + r * 0.62f);
+            draw->AddTriangleFilled(a, b, c, color);
+            break;
+        }
+
+        case NeonIcon::BackChevron: {
+            const ImVec2 pts[3] = {
+                ImVec2(center.x + r * 0.30f, center.y - r * 0.58f),
+                ImVec2(center.x - r * 0.36f, center.y),
+                ImVec2(center.x + r * 0.30f, center.y + r * 0.58f),
+            };
+            draw->AddPolyline(pts, 3, color, 0, thickness * 1.15f);
+            break;
+        }
+
+        case NeonIcon::ForwardChevron: {
+            const ImVec2 pts[3] = {
+                ImVec2(center.x - r * 0.28f, center.y - r * 0.55f),
+                ImVec2(center.x + r * 0.36f, center.y),
+                ImVec2(center.x - r * 0.28f, center.y + r * 0.55f),
+            };
+            draw->AddPolyline(pts, 3, color, 0, thickness * 1.15f);
+            break;
+        }
+
+        case NeonIcon::Car: {
+            const ImVec2 hull[6] = {
+                ImVec2(center.x - r * 0.85f, center.y + r * 0.18f),
+                ImVec2(center.x - r * 0.72f, center.y - r * 0.22f),
+                ImVec2(center.x - r * 0.28f, center.y - r * 0.52f),
+                ImVec2(center.x + r * 0.34f, center.y - r * 0.52f),
+                ImVec2(center.x + r * 0.84f, center.y - r * 0.12f),
+                ImVec2(center.x + r * 0.84f, center.y + r * 0.18f),
+            };
+            draw->AddPolyline(hull, 6, color, ImDrawFlags_Closed, thickness);
+            draw->AddCircleFilled(ImVec2(center.x - r * 0.45f, center.y + r * 0.30f), r * 0.22f, color, 12);
+            draw->AddCircleFilled(ImVec2(center.x + r * 0.48f, center.y + r * 0.30f), r * 0.22f, color, 12);
+            break;
+        }
+
+        case NeonIcon::Globe: {
+            draw->AddCircle(center, r * 0.76f, color, 20, thickness);
+            draw->AddEllipse(center, ImVec2(r * 0.36f, r * 0.76f), color, 0.0f, 18, thickness * 0.85f);
+            draw->AddLine(ImVec2(center.x - r * 0.72f, center.y),
+                          ImVec2(center.x + r * 0.72f, center.y),
+                          color,
+                          thickness * 0.85f);
+            break;
+        }
+
+        case NeonIcon::Gear: {
+            draw->AddCircle(center, r * 0.38f, color, 16, thickness);
+            for (int i = 0; i < 6; ++i) {
+                const float ang = static_cast<float>(i) * 1.0471975f;
+                const ImVec2 pA(center.x + std::cos(ang) * r * 0.48f,
+                                center.y + std::sin(ang) * r * 0.48f);
+                const ImVec2 pB(center.x + std::cos(ang) * r * 0.78f,
+                                center.y + std::sin(ang) * r * 0.78f);
+                draw->AddLine(pA, pB, color, thickness * 1.2f);
+            }
+            break;
+        }
+
+        case NeonIcon::Music: {
+            const float stemX = center.x + r * 0.16f;
+            draw->AddCircleFilled(ImVec2(stemX - r * 0.28f, center.y + r * 0.38f), r * 0.26f, color, 14);
+            draw->AddLine(ImVec2(stemX - r * 0.06f, center.y + r * 0.36f),
+                          ImVec2(stemX - r * 0.06f, center.y - r * 0.56f),
+                          color,
+                          thickness * 1.05f);
+            const ImVec2 flag[3] = {
+                ImVec2(stemX - r * 0.06f, center.y - r * 0.56f),
+                ImVec2(stemX + r * 0.46f, center.y - r * 0.32f),
+                ImVec2(stemX + r * 0.34f, center.y - r * 0.05f),
+            };
+            draw->AddPolyline(flag, 3, color, 0, thickness * 1.05f);
+            break;
+        }
+
+        case NeonIcon::Pause: {
+            const float barW = std::max(2.2f, r * 0.28f);
+            const float gap = r * 0.24f;
+            draw->AddRectFilled(
+                ImVec2(center.x - gap - barW, center.y - r * 0.58f),
+                ImVec2(center.x - gap, center.y + r * 0.58f),
+                color,
+                1.5f);
+            draw->AddRectFilled(
+                ImVec2(center.x + gap, center.y - r * 0.58f),
+                ImVec2(center.x + gap + barW, center.y + r * 0.58f),
+                color,
+                1.5f);
+            break;
+        }
+
+        case NeonIcon::Check: {
+            const ImVec2 pts[3] = {
+                ImVec2(center.x - r * 0.55f, center.y + r * 0.02f),
+                ImVec2(center.x - r * 0.14f, center.y + r * 0.46f),
+                ImVec2(center.x + r * 0.60f, center.y - r * 0.42f),
+            };
+            draw->AddPolyline(pts, 3, color, 0, thickness * 1.25f);
+            break;
+        }
+
+        case NeonIcon::Lock: {
+            draw->AddRect(
+                ImVec2(center.x - r * 0.48f, center.y - r * 0.05f),
+                ImVec2(center.x + r * 0.48f, center.y + r * 0.62f),
+                color,
+                2.0f,
+                0,
+                thickness);
+            draw->PathArcTo(ImVec2(center.x, center.y - r * 0.08f), r * 0.34f, 3.14159f, 6.28318f, 12);
+            draw->PathStroke(color, 0, thickness);
+            break;
+        }
+
+        case NeonIcon::Sparkle: {
+            const ImVec2 pts[4] = {
+                ImVec2(center.x, center.y - r * 0.72f),
+                ImVec2(center.x + r * 0.54f, center.y),
+                ImVec2(center.x, center.y + r * 0.72f),
+                ImVec2(center.x - r * 0.54f, center.y),
+            };
+            draw->AddConvexPolyFilled(pts, 4, color);
+            break;
+        }
+
+        case NeonIcon::Restart: {
+            draw->PathArcTo(center, r * 0.62f, 0.45f, 5.45f, 18);
+            draw->PathStroke(color, 0, thickness);
+            const ImVec2 tip(center.x + std::cos(5.45f) * r * 0.62f,
+                             center.y + std::sin(5.45f) * r * 0.62f);
+            draw->AddTriangleFilled(
+                ImVec2(tip.x - r * 0.30f, tip.y - r * 0.10f),
+                ImVec2(tip.x + r * 0.22f, tip.y + r * 0.12f),
+                ImVec2(tip.x + r * 0.04f, tip.y - r * 0.36f),
+                color);
+            break;
+        }
+
+        case NeonIcon::Sliders: {
+            for (int row = -1; row <= 1; ++row) {
+                const float y = center.y + static_cast<float>(row) * r * 0.46f;
+                draw->AddLine(ImVec2(center.x - r * 0.68f, y),
+                              ImVec2(center.x + r * 0.68f, y),
+                              color,
+                              thickness * 0.9f);
+                const float knobX = center.x + ((row == 0) ? r * 0.25f : -r * 0.24f);
+                draw->AddCircleFilled(ImVec2(knobX, y), r * 0.18f, color, 10);
+            }
+            break;
+        }
+    }
+}
+
+void UIManager::drawGlassCard(ImDrawList* draw,
+                              const ImVec2& p0,
+                              const ImVec2& p1,
+                              float radius,
+                              ImU32 topCol,
+                              ImU32 botCol,
+                              ImU32 borderCol,
+                              float thickness,
+                              bool glowHalo) noexcept {
+    if (!draw) {
+        return;
+    }
+    const float w = p1.x - p0.x;
+    const float h = p1.y - p0.y;
+    if (w <= 2.0f || h <= 2.0f) {
+        return;
+    }
+    const float r = std::clamp(radius, 0.0f, std::min(w, h) * 0.45f);
+
+    if (glowHalo && (borderCol & IM_COL32_A_MASK) != 0u) {
+        draw->AddRect(
+            ImVec2(p0.x - 1.5f, p0.y - 1.5f),
+            ImVec2(p1.x + 1.5f, p1.y + 1.5f),
+            scaleAlpha(borderCol, 0.20f),
+            r + 1.5f,
+            0,
+            thickness + 3.0f);
+    }
+
+    if ((topCol & IM_COL32_A_MASK) != 0u || (botCol & IM_COL32_A_MASK) != 0u) {
+        draw->AddRectFilled(p0, p1, botCol, r);
+        const float sheenH = std::min(h * 0.52f, r * 2.2f + 16.0f);
+        if (sheenH > 2.0f) {
+            draw->AddRectFilled(p0, ImVec2(p1.x, p0.y + sheenH), topCol, r, ImDrawFlags_RoundCornersTop);
+        }
+        // Subtle frosted top specular edge
+        const float inset = std::max(4.0f, r * 0.72f);
+        if (p1.x - p0.x > inset * 2.0f) {
+            draw->AddLine(
+                ImVec2(p0.x + inset, p0.y + 1.25f),
+                ImVec2(p1.x - inset, p0.y + 1.25f),
+                IM_COL32(210, 244, 255, 42),
+                1.0f);
+        }
+    }
+
+    if ((borderCol & IM_COL32_A_MASK) != 0u && thickness > 0.0f) {
+        draw->AddRect(p0, p1, borderCol, r, 0, thickness);
+    }
+}
+
 void UIManager::drawChamferedRect(ImDrawList* draw,
                                   const ImVec2& p0,
                                   const ImVec2& p1,
@@ -266,46 +616,9 @@ void UIManager::drawChamferedRect(ImDrawList* draw,
                                   ImU32 fillCol,
                                   ImU32 borderCol,
                                   float thickness) noexcept {
-    if (!draw) {
-        return;
-    }
-    const float w = p1.x - p0.x;
-    const float h = p1.y - p0.y;
-    if (w <= 1.0f || h <= 1.0f) {
-        return;
-    }
-
-    const float c = std::clamp(chamfer, 0.0f, std::min(w, h) * 0.45f);
-    if (c <= 0.5f) {
-        if ((fillCol & IM_COL32_A_MASK) != 0u) {
-            draw->AddRectFilled(p0, p1, fillCol);
-        }
-        if ((borderCol & IM_COL32_A_MASK) != 0u && thickness > 0.0f) {
-            draw->AddRect(p0, p1, borderCol, 0.0f, 0, thickness);
-        }
-        return;
-    }
-
-    const ImVec2 pts[8] = {
-        ImVec2(p0.x + c, p0.y),
-        ImVec2(p1.x - c, p0.y),
-        ImVec2(p1.x,     p0.y + c),
-        ImVec2(p1.x,     p1.y - c),
-        ImVec2(p1.x - c, p1.y),
-        ImVec2(p0.x + c, p1.y),
-        ImVec2(p0.x,     p1.y - c),
-        ImVec2(p0.x,     p0.y + c),
-    };
-
-    if ((fillCol & IM_COL32_A_MASK) != 0u) {
-        draw->AddConvexPolyFilled(pts, 8, fillCol);
-    }
-    if ((borderCol & IM_COL32_A_MASK) != 0u && thickness > 0.0f) {
-        const ImU32 glowAlpha = ((borderCol >> IM_COL32_A_SHIFT) & 0xFFu) / 5u;
-        const ImU32 glowCol = (borderCol & ~IM_COL32_A_MASK) | (glowAlpha << IM_COL32_A_SHIFT);
-        draw->AddPolyline(pts, 8, glowCol, ImDrawFlags_Closed, thickness + 3.0f);
-        draw->AddPolyline(pts, 8, borderCol, ImDrawFlags_Closed, thickness);
-    }
+    // Unified frosted glass geometry across the codebase for clean anti-aliased polish.
+    const ImU32 topTint = scaleAlpha(fillCol, 1.06f);
+    drawGlassCard(draw, p0, p1, chamfer, topTint, fillCol, borderCol, thickness, thickness >= 1.65f);
 }
 
 bool UIManager::beginNeonPanel(const char* windowId,
@@ -347,14 +660,17 @@ bool UIManager::beginNeonPanel(const char* windowId,
         const ImVec2 wSize = ImGui::GetWindowSize();
         if ((finalFlags & ImGuiWindowFlags_NoBackground) == 0 &&
             wSize.x > 2.0f && wSize.y > 2.0f) {
-            const float chamfer = std::clamp(dp(ctx, 9.0f), 4.0f, std::min(wSize.x, wSize.y) * 0.25f);
-            drawChamferedRect(ImGui::GetWindowDrawList(),
-                              wPos,
-                              ImVec2(wPos.x + wSize.x, wPos.y + wSize.y),
-                              chamfer,
-                              IM_COL32(10, 11, 24, 204),  // #0A0B18CC
-                              borderCol,
-                              std::max(1.25f, dp(ctx, 1.0f)));
+            const float radius = std::clamp(dp(ctx, 14.0f), 6.0f, std::min(wSize.x, wSize.y) * 0.28f);
+            const ImU32 subtleBorder = scaleAlpha(borderCol, 0.62f);
+            drawGlassCard(ImGui::GetWindowDrawList(),
+                          wPos,
+                          ImVec2(wPos.x + wSize.x, wPos.y + wSize.y),
+                          radius,
+                          IM_COL32(18, 24, 52, 206),
+                          IM_COL32(9, 11, 26, 224),
+                          subtleBorder,
+                          std::max(1.1f, dp(ctx, 1.0f)),
+                          true);
         }
         if (interactive) {
             recordWindowInteractive(ctx);
@@ -373,22 +689,22 @@ void UIManager::drawNeonHeading(const char* text, const ImVec4& color) noexcept 
     if (!text || text[0] == '\0') {
         return;
     }
-    ImFont* font = ImGui::GetFont();
-    const float headingSize = ImGui::GetFontSize() * 1.18f;
+    ImFont* disp = displayFont();
+    const float headingSize = ImGui::GetFontSize() * 1.08f;
     const ImVec2 pos = ImGui::GetCursorScreenPos();
-    const ImVec2 textSize = font->CalcTextSizeA(headingSize, 2048.0f, 0.0f, text);
+    const ImVec2 textSize = disp->CalcTextSizeA(headingSize, 2048.0f, 0.0f, text);
     ImDrawList* draw = ImGui::GetWindowDrawList();
 
     const ImU32 mainCol = ImGui::ColorConvertFloat4ToU32(color);
     const ImU32 glowCol = ImGui::ColorConvertFloat4ToU32(
-        ImVec4(color.x, color.y, color.z, color.w * 0.28f));
+        ImVec4(color.x, color.y, color.z, color.w * 0.24f));
 
-    draw->AddText(font, headingSize, ImVec2(pos.x + 1.0f, pos.y + 1.0f), glowCol, text);
-    draw->AddText(font, headingSize, pos, mainCol, text);
+    draw->AddText(disp, headingSize, ImVec2(pos.x + 1.0f, pos.y + 1.0f), glowCol, text);
+    draw->AddText(disp, headingSize, pos, mainCol, text);
 
     const float availW = std::max(textSize.x, ImGui::GetContentRegionAvail().x);
-    const float lineW = std::min(availW, textSize.x + 16.0f);
-    const float lineY = pos.y + textSize.y + 2.0f;
+    const float lineW = std::min(availW, textSize.x + 28.0f);
+    const float lineY = pos.y + textSize.y + 3.0f;
     const ImU32 fadeCol = ImGui::ColorConvertFloat4ToU32(
         ImVec4(color.x, color.y, color.z, 0.0f));
     draw->AddRectFilledMultiColor(
@@ -399,24 +715,31 @@ void UIManager::drawNeonHeading(const char* text, const ImVec4& color) noexcept 
         fadeCol,
         mainCol);
 
-    ImGui::Dummy(ImVec2(textSize.x, textSize.y + 6.0f));
+    ImGui::Dummy(ImVec2(textSize.x, textSize.y + 8.0f));
 }
 
 bool UIManager::neonButton(const char* label,
                            const ImVec2& size,
                            bool primary,
-                           bool enabled) noexcept {
+                           bool enabled,
+                           NeonIcon icon) noexcept {
     const char* safeLabel = (label && label[0] != '\0') ? label : "##NeonBtn";
     const char* textEnd = findRenderedTextEnd(safeLabel);
-    const ImVec2 textSize = ImGui::CalcTextSize(safeLabel, textEnd);
+    ImFont* disp = displayFont();
+    const float labelPx = ImGui::GetFontSize() * 0.94f;
+    const ImVec2 textSize = (textEnd > safeLabel)
+                                ? disp->CalcTextSizeA(labelPx, 2048.0f, 0.0f, safeLabel, textEnd)
+                                : ImVec2(0.0f, labelPx);
     const ImGuiStyle& style = ImGui::GetStyle();
 
+    const float iconSpan = (icon != NeonIcon::None) ? (labelPx * 1.15f) : 0.0f;
+    const float iconGap = (icon != NeonIcon::None && textEnd > safeLabel) ? (labelPx * 0.35f) : 0.0f;
     const float w = (size.x > 0.0f)
                         ? size.x
-                        : std::max(textSize.x + style.FramePadding.x * 2.6f, 64.0f);
+                        : std::max(textSize.x + iconSpan + iconGap + style.FramePadding.x * 2.4f, 64.0f);
     const float h = (size.y > 0.0f)
                         ? size.y
-                        : std::max(textSize.y + style.FramePadding.y * 2.2f, 44.0f);
+                        : std::max(textSize.y + style.FramePadding.y * 2.1f, 48.0f);
 
     if (!enabled) {
         ImGui::BeginDisabled(true);
@@ -432,65 +755,200 @@ bool UIManager::neonButton(const char* label,
     const ImVec2 p1 = ImGui::GetItemRectMax();
     ImDrawList* draw = ImGui::GetWindowDrawList();
 
-    ImU32 fillCol = IM_COL32(20, 24, 54, 222);
-    ImU32 borderCol = IM_COL32(0, 240, 255, 200);
-    ImU32 textCol = IM_COL32(238, 246, 255, 255);
-    ImU32 accentCol = IM_COL32(0, 240, 255, 190);
+    ImU32 topCol = IM_COL32(28, 36, 74, 218);
+    ImU32 botCol = IM_COL32(16, 20, 46, 232);
+    ImU32 borderCol = IM_COL32(115, 215, 255, 130);
+    ImU32 textCol = IM_COL32(236, 245, 255, 255);
+    ImU32 iconCol = IM_COL32(0, 240, 255, 245);
 
     if (!enabled) {
-        fillCol = IM_COL32(14, 16, 30, 178);
-        borderCol = IM_COL32(95, 108, 138, 120);
-        textCol = IM_COL32(145, 155, 180, 150);
-        accentCol = IM_COL32(95, 108, 138, 80);
+        topCol = IM_COL32(18, 20, 38, 165);
+        botCol = IM_COL32(12, 14, 26, 175);
+        borderCol = IM_COL32(95, 110, 140, 80);
+        textCol = IM_COL32(145, 156, 182, 135);
+        iconCol = textCol;
     } else if (primary) {
         if (held) {
-            fillCol = IM_COL32(0, 140, 175, 242);
-            borderCol = IM_COL32(0, 245, 255, 255);
-            accentCol = IM_COL32(255, 0, 127, 255);
+            topCol = IM_COL32(0, 168, 210, 245);
+            botCol = IM_COL32(14, 110, 175, 245);
+            borderCol = IM_COL32(140, 250, 255, 255);
+            iconCol = IM_COL32(255, 255, 255, 255);
         } else if (hovered) {
-            fillCol = IM_COL32(118, 16, 98, 240);
-            borderCol = IM_COL32(255, 88, 185, 255);
-            accentCol = IM_COL32(0, 240, 255, 245);
+            topCol = IM_COL32(245, 28, 136, 240);
+            botCol = IM_COL32(128, 18, 108, 240);
+            borderCol = IM_COL32(255, 140, 210, 255);
+            iconCol = IM_COL32(255, 255, 255, 255);
         } else {
-            fillCol = IM_COL32(66, 12, 74, 228);
-            borderCol = IM_COL32(255, 0, 127, 240);
-            accentCol = IM_COL32(0, 240, 255, 210);
+            topCol = IM_COL32(198, 20, 114, 232);
+            botCol = IM_COL32(94, 14, 92, 238);
+            borderCol = IM_COL32(255, 72, 168, 225);
+            iconCol = IM_COL32(255, 245, 252, 250);
         }
     } else {
         if (held) {
-            fillCol = IM_COL32(84, 16, 78, 238);
-            borderCol = IM_COL32(255, 0, 127, 255);
-            accentCol = IM_COL32(255, 0, 127, 255);
+            topCol = IM_COL32(120, 24, 104, 235);
+            botCol = IM_COL32(62, 14, 72, 235);
+            borderCol = IM_COL32(255, 72, 168, 240);
+            iconCol = IM_COL32(255, 130, 205, 255);
         } else if (hovered) {
-            fillCol = IM_COL32(34, 42, 92, 235);
-            borderCol = IM_COL32(0, 250, 255, 255);
-            accentCol = IM_COL32(0, 250, 255, 240);
+            topCol = IM_COL32(42, 54, 108, 230);
+            botCol = IM_COL32(24, 30, 68, 235);
+            borderCol = IM_COL32(0, 245, 255, 235);
+            iconCol = IM_COL32(0, 250, 255, 255);
         }
     }
 
-    const float chamfer = std::clamp(h * 0.22f, 4.0f, 12.0f);
-    drawChamferedRect(draw, p0, p1, chamfer, fillCol, borderCol, held ? 2.2f : 1.6f);
+    const float radius = std::clamp(h * 0.24f, 6.0f, 13.0f);
+    drawGlassCard(draw,
+                  p0,
+                  p1,
+                  radius,
+                  topCol,
+                  botCol,
+                  borderCol,
+                  held ? 1.8f : (primary ? 1.55f : 1.15f),
+                  primary || hovered || held);
 
-    if (primary && enabled && w > 24.0f && h > 16.0f) {
-        draw->AddRectFilled(
-            ImVec2(p0.x + chamfer * 0.6f, p0.y + 5.0f),
-            ImVec2(p0.x + chamfer * 0.6f + 3.0f, p1.y - 5.0f),
-            accentCol,
-            1.0f);
+    const float contentW = iconSpan + iconGap + ((textEnd > safeLabel) ? textSize.x : 0.0f);
+    float cursorX = p0.x + (w - contentW) * 0.5f;
+    const float centerY = p0.y + h * 0.5f;
+
+    if (icon != NeonIcon::None) {
+        drawVectorIcon(draw,
+                       icon,
+                       ImVec2(cursorX + iconSpan * 0.5f, centerY),
+                       iconSpan * 0.44f,
+                       iconCol,
+                       1.9f);
+        cursorX += iconSpan + iconGap;
     }
 
     if (textEnd > safeLabel) {
-        const ImVec2 textPos(
-            p0.x + (w - textSize.x) * 0.5f,
-            p0.y + (h - textSize.y) * 0.5f);
-        draw->AddText(ImVec2(textPos.x + 1.0f, textPos.y + 1.0f),
-                      IM_COL32(4, 6, 14, 175),
+        const ImVec2 textPos(cursorX, p0.y + (h - textSize.y) * 0.5f);
+        draw->AddText(disp,
+                      labelPx,
+                      ImVec2(textPos.x + 1.0f, textPos.y + 1.0f),
+                      IM_COL32(4, 6, 14, 165),
                       safeLabel,
                       textEnd);
-        draw->AddText(textPos, textCol, safeLabel, textEnd);
+        draw->AddText(disp, labelPx, textPos, textCol, safeLabel, textEnd);
     }
 
     return enabled && clicked;
+}
+
+bool UIManager::neonSegmentedTab(const char* label,
+                                 const ImVec2& size,
+                                 bool active,
+                                 bool enabled,
+                                 NeonIcon icon) noexcept {
+    const char* safeLabel = (label && label[0] != '\0') ? label : "##SegTab";
+    const char* textEnd = findRenderedTextEnd(safeLabel);
+    ImFont* disp = displayFont();
+    const float labelPx = ImGui::GetFontSize() * 0.90f;
+    const ImVec2 textSize = (textEnd > safeLabel)
+                                ? disp->CalcTextSizeA(labelPx, 2048.0f, 0.0f, safeLabel, textEnd)
+                                : ImVec2(0.0f, labelPx);
+
+    const float w = std::max(size.x, 72.0f);
+    const float h = std::max(size.y, 48.0f);
+
+    if (!enabled) {
+        ImGui::BeginDisabled(true);
+    }
+    const bool clicked = ImGui::InvisibleButton(safeLabel, ImVec2(w, h));
+    if (!enabled) {
+        ImGui::EndDisabled();
+    }
+
+    const bool hovered = enabled && ImGui::IsItemHovered();
+    const ImVec2 p0 = ImGui::GetItemRectMin();
+    const ImVec2 p1 = ImGui::GetItemRectMax();
+    ImDrawList* draw = ImGui::GetWindowDrawList();
+
+    const float radius = std::clamp(h * 0.24f, 6.0f, 12.0f);
+    if (active) {
+        drawGlassCard(draw,
+                      p0,
+                      p1,
+                      radius,
+                      IM_COL32(34, 48, 96, 232),
+                      IM_COL32(18, 24, 58, 240),
+                      IM_COL32(0, 240, 255, 225),
+                      1.5f,
+                      true);
+        const float barInset = std::max(10.0f, w * 0.16f);
+        draw->AddRectFilledMultiColor(
+            ImVec2(p0.x + barInset, p1.y - 3.5f),
+            ImVec2(p1.x - barInset, p1.y - 1.0f),
+            IM_COL32(0, 240, 255, 245),
+            IM_COL32(255, 36, 142, 245),
+            IM_COL32(255, 36, 142, 245),
+            IM_COL32(0, 240, 255, 245));
+    } else {
+        drawGlassCard(draw,
+                      p0,
+                      p1,
+                      radius,
+                      hovered ? IM_COL32(28, 34, 68, 200) : IM_COL32(14, 18, 40, 165),
+                      hovered ? IM_COL32(18, 22, 48, 210) : IM_COL32(10, 12, 28, 175),
+                      hovered ? IM_COL32(130, 215, 255, 135) : IM_COL32(115, 165, 220, 58),
+                      1.0f,
+                      false);
+    }
+
+    const float iconSpan = (icon != NeonIcon::None) ? (labelPx * 1.12f) : 0.0f;
+    const float iconGap = (icon != NeonIcon::None && textEnd > safeLabel) ? (labelPx * 0.34f) : 0.0f;
+    const float contentW = iconSpan + iconGap + ((textEnd > safeLabel) ? textSize.x : 0.0f);
+    float cursorX = p0.x + (w - contentW) * 0.5f;
+    const float centerY = p0.y + h * 0.5f;
+
+    const ImU32 fgCol = active
+                            ? IM_COL32(246, 252, 255, 255)
+                            : (hovered ? IM_COL32(215, 232, 250, 240) : IM_COL32(165, 184, 212, 215));
+    const ImU32 icCol = active ? IM_COL32(0, 244, 255, 255) : fgCol;
+
+    if (icon != NeonIcon::None) {
+        drawVectorIcon(draw, icon, ImVec2(cursorX + iconSpan * 0.5f, centerY), iconSpan * 0.42f, icCol, 1.75f);
+        cursorX += iconSpan + iconGap;
+    }
+    if (textEnd > safeLabel) {
+        draw->AddText(disp,
+                      labelPx,
+                      ImVec2(cursorX, p0.y + (h - textSize.y) * 0.5f),
+                      fgCol,
+                      safeLabel,
+                      textEnd);
+    }
+
+    return enabled && clicked;
+}
+
+void UIManager::drawPillBadge(ImDrawList* draw,
+                              const ImVec2& p0,
+                              const ImVec2& p1,
+                              ImU32 fillCol,
+                              ImU32 borderCol,
+                              const char* text,
+                              ImU32 textCol,
+                              float fontSize) noexcept {
+    if (!draw) {
+        return;
+    }
+    const float h = p1.y - p0.y;
+    const float r = std::max(2.0f, h * 0.5f);
+    draw->AddRectFilled(p0, p1, fillCol, r);
+    draw->AddRect(p0, p1, borderCol, r, 0, 1.1f);
+    if (text && text[0] != '\0') {
+        ImFont* font = ImGui::GetFont();
+        const float px = (fontSize > 0.0f) ? fontSize : (ImGui::GetFontSize() * 0.82f);
+        const ImVec2 sz = font->CalcTextSizeA(px, 1024.0f, 0.0f, text);
+        draw->AddText(font,
+                      px,
+                      ImVec2(p0.x + (p1.x - p0.x - sz.x) * 0.5f, p0.y + (h - sz.y) * 0.5f),
+                      textCol,
+                      text);
+    }
 }
 
 void UIManager::drawNeonProgressBar(float fraction01,
@@ -507,37 +965,47 @@ void UIManager::drawNeonProgressBar(float fraction01,
     const ImVec2 p1(p0.x + w, p0.y + h);
     ImDrawList* draw = ImGui::GetWindowDrawList();
 
-    const float chamfer = std::clamp(h * 0.25f, 2.0f, 7.0f);
-    drawChamferedRect(draw,
-                      p0,
-                      p1,
-                      chamfer,
-                      IM_COL32(8, 10, 22, 225),
-                      IM_COL32(0, 240, 255, 155),
-                      1.2f);
+    const float r = h * 0.5f;
+    draw->AddRectFilled(p0, p1, IM_COL32(10, 14, 30, 220), r);
+    draw->AddRect(p0, p1, IM_COL32(115, 215, 255, 95), r, 0, 1.0f);
 
     const float innerPad = 2.0f;
     const float innerW = std::max(0.0f, w - innerPad * 2.0f);
     const float fillW = innerW * f;
-    if (fillW > 1.5f && h > innerPad * 2.0f + 1.0f) {
+    if (fillW > 2.0f && h > innerPad * 2.0f + 1.0f) {
         const ImVec2 fp0(p0.x + innerPad, p0.y + innerPad);
         const ImVec2 fp1(p0.x + innerPad + fillW, p1.y - innerPad);
-        draw->AddRectFilledMultiColor(fp0, fp1, colLeft, colRight, colRight, colLeft);
-        draw->AddRectFilled(
-            ImVec2(std::max(fp0.x, fp1.x - 2.5f), fp0.y),
-            fp1,
-            IM_COL32(255, 255, 255, 210));
+        const float innerR = (fp1.y - fp0.y) * 0.5f;
+        draw->AddRectFilled(fp0, fp1, colLeft, innerR);
+        if (fillW > innerR * 2.0f) {
+            draw->AddRectFilledMultiColor(
+                ImVec2(fp0.x + innerR * 0.5f, fp0.y),
+                ImVec2(fp1.x - innerR * 0.5f, fp1.y),
+                colLeft,
+                colRight,
+                colRight,
+                colLeft);
+        }
+        draw->AddCircleFilled(
+            ImVec2(std::max(fp0.x + innerR, fp1.x - innerR), (fp0.y + fp1.y) * 0.5f),
+            innerR,
+            IM_COL32(255, 255, 255, 190),
+            12);
     }
 
     if (overlayText && overlayText[0] != '\0') {
         const char* textEnd = findRenderedTextEnd(overlayText);
-        const ImVec2 textSize = ImGui::CalcTextSize(overlayText, textEnd);
+        const float txtPx = std::min(ImGui::GetFontSize() * 0.85f, h * 0.78f);
+        ImFont* font = ImGui::GetFont();
+        const ImVec2 textSize = font->CalcTextSizeA(txtPx, 1024.0f, 0.0f, overlayText, textEnd);
         const ImVec2 textPos(p0.x + (w - textSize.x) * 0.5f, p0.y + (h - textSize.y) * 0.5f);
-        draw->AddText(ImVec2(textPos.x + 1.0f, textPos.y + 1.0f),
+        draw->AddText(font,
+                      txtPx,
+                      ImVec2(textPos.x + 1.0f, textPos.y + 1.0f),
                       IM_COL32(4, 6, 14, 215),
                       overlayText,
                       textEnd);
-        draw->AddText(textPos, IM_COL32(245, 250, 255, 255), overlayText, textEnd);
+        draw->AddText(font, txtPx, textPos, IM_COL32(245, 250, 255, 255), overlayText, textEnd);
     }
 }
 
@@ -546,47 +1014,105 @@ void UIManager::drawBackHeader(ScreenContext& ctx,
                                ScreenId backTarget) noexcept {
     const float margin = dp(ctx, 14.0f);
     const float btnH = touchMinHeight(ctx);
-    const float padY = dp(ctx, 8.0f);
-    const float headerH = btnH + padY * 2.0f;
-    const float headerW = std::max(dp(ctx, 280.0f), ctx.viewportWidth - margin * 2.0f);
+    const float headerH = btnH + dp(ctx, 8.0f);
+    const float headerW = std::max(dp(ctx, 300.0f), ctx.viewportWidth - margin * 2.0f);
 
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, 0.0f));
     if (beginNeonPanel("##BackHeaderBar",
                        ImVec2(margin, margin),
                        ImVec2(headerW, headerH),
                        ImVec2(0.0f, 0.0f),
-                       ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse,
+                       ImGuiWindowFlags_NoBackground | ImGuiWindowFlags_NoScrollbar |
+                           ImGuiWindowFlags_NoScrollWithMouse,
                        ctx,
-                       true,
-                       IM_COL32(0, 240, 255, 215))) {
-        const float backW = dp(ctx, 112.0f);
-        if (neonButton("< BACK", ImVec2(backW, btnH), false, true)) {
+                       true)) {
+        const ImVec2 wPos = ImGui::GetWindowPos();
+        ImDrawList* draw = ImGui::GetWindowDrawList();
+
+        const float backW = dp(ctx, 114.0f);
+        ImGui::SetCursorPos(ImVec2(0.0f, (headerH - btnH) * 0.5f));
+        if (neonButton("BACK", ImVec2(backW, btnH), false, true, NeonIcon::BackChevron)) {
             ctx.requestScreen(backTarget);
         }
 
-        ImGui::SameLine(0.0f, dp(ctx, 16.0f));
-        const float curY = ImGui::GetCursorPosY();
-        const float textH = ImGui::GetTextLineHeight() * 1.18f;
-        const float offsetY = std::max(0.0f, (btnH - textH) * 0.5f - dp(ctx, 2.0f));
-        ImGui::SetCursorPosY(curY + offsetY);
-        drawNeonHeading(title ? title : "", ImVec4(0.0f, 0.941f, 1.0f, 1.0f));
+        // Crisp floating Orbitron title with glowing accent underline
+        ImFont* disp = displayFont();
+        const float titlePx = ImGui::GetFontSize() * 1.28f;
+        const char* safeTitle = title ? title : "";
+        const ImVec2 titleSz = disp->CalcTextSizeA(titlePx, 2048.0f, 0.0f, safeTitle);
+        const float titleX = wPos.x + backW + dp(ctx, 18.0f);
+        const float titleY = wPos.y + (headerH - titleSz.y) * 0.5f - dp(ctx, 2.0f);
+        draw->AddText(disp, titlePx, ImVec2(titleX + 1.5f, titleY + 1.5f), IM_COL32(0, 0, 0, 175), safeTitle);
+        draw->AddText(disp, titlePx, ImVec2(titleX, titleY), IM_COL32(246, 252, 255, 255), safeTitle);
+        draw->AddRectFilledMultiColor(
+            ImVec2(titleX, titleY + titleSz.y + dp(ctx, 3.0f)),
+            ImVec2(titleX + std::min(titleSz.x + dp(ctx, 14.0f), dp(ctx, 240.0f)),
+                   titleY + titleSz.y + dp(ctx, 5.5f)),
+            IM_COL32(0, 240, 255, 235),
+            IM_COL32(255, 36, 142, 0),
+            IM_COL32(255, 36, 142, 0),
+            IM_COL32(0, 240, 255, 235));
 
         if (ctx.profile != nullptr) {
-            char walletBuf[64];
-            std::snprintf(walletBuf,
-                          sizeof(walletBuf),
-                          "LV %u  |  %llu CR",
-                          ctx.profile->level,
-                          static_cast<unsigned long long>(ctx.profile->credits));
-            const float rightTextW = ImGui::CalcTextSize(walletBuf).x;
-            const float targetX = std::max(backW + dp(ctx, 180.0f),
-                                           headerW - rightTextW - dp(ctx, 22.0f));
-            ImGui::SameLine();
-            ImGui::SetCursorPosX(targetX);
-            ImGui::SetCursorPosY(padY + std::max(0.0f, (btnH - ImGui::GetTextLineHeight()) * 0.5f));
-            ImGui::TextColored(ImVec4(1.0f, 0.85f, 0.25f, 1.0f), "%s", walletBuf);
+            char credNum[32];
+            formatCompactCredits(ctx.profile->credits, credNum, sizeof(credNum));
+            char credBuf[48];
+            std::snprintf(credBuf, sizeof(credBuf), "%s CR", credNum);
+
+            char lvlBuf[32];
+            std::snprintf(lvlBuf, sizeof(lvlBuf), "LV %u", ctx.profile->level);
+
+            const float pillPx = ImGui::GetFontSize() * 0.90f;
+            const float pillH = dp(ctx, 36.0f);
+            const float pillY0 = wPos.y + (headerH - pillH) * 0.5f;
+            const float pillY1 = pillY0 + pillH;
+
+            const ImVec2 credSz = disp->CalcTextSizeA(pillPx, 1024.0f, 0.0f, credBuf);
+            const float credW = credSz.x + dp(ctx, 38.0f);
+            const float credX1 = wPos.x + headerW;
+            const float credX0 = credX1 - credW;
+            drawGlassCard(draw,
+                          ImVec2(credX0, pillY0),
+                          ImVec2(credX1, pillY1),
+                          pillH * 0.5f,
+                          IM_COL32(36, 28, 16, 205),
+                          IM_COL32(18, 14, 14, 220),
+                          IM_COL32(255, 210, 62, 165),
+                          1.2f,
+                          false);
+            drawVectorIcon(draw,
+                           NeonIcon::Sparkle,
+                           ImVec2(credX0 + dp(ctx, 16.0f), (pillY0 + pillY1) * 0.5f),
+                           dp(ctx, 6.5f),
+                           IM_COL32(255, 214, 58, 255));
+            draw->AddText(disp,
+                          pillPx,
+                          ImVec2(credX0 + dp(ctx, 27.0f), pillY0 + (pillH - credSz.y) * 0.5f),
+                          IM_COL32(255, 224, 96, 255),
+                          credBuf);
+
+            const ImVec2 lvlSz = disp->CalcTextSizeA(pillPx, 1024.0f, 0.0f, lvlBuf);
+            const float lvlW = lvlSz.x + dp(ctx, 26.0f);
+            const float lvlX1 = credX0 - dp(ctx, 8.0f);
+            const float lvlX0 = lvlX1 - lvlW;
+            drawGlassCard(draw,
+                          ImVec2(lvlX0, pillY0),
+                          ImVec2(lvlX1, pillY1),
+                          pillH * 0.5f,
+                          IM_COL32(22, 30, 62, 205),
+                          IM_COL32(12, 16, 36, 220),
+                          IM_COL32(0, 240, 255, 140),
+                          1.15f,
+                          false);
+            draw->AddText(disp,
+                          pillPx,
+                          ImVec2(lvlX0 + (lvlW - lvlSz.x) * 0.5f, pillY0 + (pillH - lvlSz.y) * 0.5f),
+                          IM_COL32(0, 242, 255, 255),
+                          lvlBuf);
         }
     }
     endNeonPanel();
+    ImGui::PopStyleVar();
 }
 
 void UIManager::renderPhase1Overlay(const FrameTimingStats& stats,
@@ -797,7 +1323,6 @@ void UIManager::renderPhase3RaceHud(const RaceHudState& hudState,
                                            ImGuiWindowFlags_NoNav |
                                            ImGuiWindowFlags_NoMove;
 
-    // Top-Center: Song Progress + Shield Energy Bar + Mode Selector
     ImGui::SetNextWindowPos(ImVec2(static_cast<float>(widthPx_) * 0.5f, pad),
                             ImGuiCond_Always,
                             ImVec2(0.5f, 0.0f));
@@ -824,12 +1349,10 @@ void UIManager::renderPhase3RaceHud(const RaceHudState& hudState,
             ImGui::TextColored(ImVec4(0.0f, 0.941f, 1.0f, 1.0f), "%s", scoreLine);
         }
 
-        // Song progress bar
         ImGui::PushStyleColor(ImGuiCol_PlotHistogram, ImVec4(0.0f, 0.941f, 1.0f, 0.92f));
         ImGui::ProgressBar(progress, ImVec2(barW, 7.0f * std::clamp(densityScale_ * 0.5f, 0.9f, 1.4f)), "");
         ImGui::PopStyleColor();
 
-        // Shield energy bar (mode-aware)
         if (modeCfg.id == RaceModeId::Standard) {
             char shieldTxt[48];
             std::snprintf(shieldTxt, sizeof(shieldTxt), "SHIELD %.0f%%", s.shieldEnergy * 100.0f);
@@ -868,7 +1391,6 @@ void UIManager::renderPhase3RaceHud(const RaceHudState& hudState,
             ImGui::TextColored(ImVec4(0.95f, 0.75f, 1.0f, 0.95f), "CINEMATIC AUTO-PILOT");
         }
 
-        // 4-Way Race Mode Selector Pills
         auto modeButton = [&](const char* label, RaceModeId m) {
             const bool selected = (hudState.mode == m);
             if (selected) {
@@ -901,7 +1423,6 @@ void UIManager::renderPhase3RaceHud(const RaceHudState& hudState,
     }
     ImGui::End();
 
-    // Center-Lower Transient Hit Judgment Callout (non-interactive)
     if (s.judgmentTimerSec > 0.0f && s.latestJudgment != HitJudgment::None &&
         !s.isFailed && !s.isFinished && !modeCfg.isMinimalHud) {
         ImGui::SetNextWindowPos(
@@ -930,7 +1451,6 @@ void UIManager::renderPhase3RaceHud(const RaceHudState& hudState,
         ImGui::End();
     }
 
-    // Race End / DNF Banner (Interactive Retry / Next Track)
     if (s.isFailed || s.isFinished) {
         ImGui::SetNextWindowPos(
             ImVec2(static_cast<float>(widthPx_) * 0.5f, static_cast<float>(heightPx_) * 0.50f),

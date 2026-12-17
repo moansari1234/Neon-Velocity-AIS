@@ -217,6 +217,7 @@ private:
     Shader roadShader_;
     Shader vehicleShader_;
     Shader entityShader_;
+    GLint locRoadCarReflect_ = -1;
 
     Mesh skyQuadMesh_;
     Mesh roadMesh_;

@@ -81,7 +81,7 @@ void GarageScreen::render(ScreenContext& ctx) {
     const float w = std::max(1.0f, ctx.viewportWidth);
     const float h = std::max(1.0f, ctx.viewportHeight);
     const float margin = UIManager::dp(ctx, 14.0f);
-    const float bodyTop = UIManager::dp(ctx, 88.0f);
+    const float bodyTop = UIManager::dp(ctx, 82.0f);
     const float bodyH = std::max(UIManager::dp(ctx, 200.0f), h - bodyTop - margin);
 
     const float sidePanelW = std::clamp(w * 0.43f,
@@ -123,25 +123,35 @@ void GarageScreen::render(ScreenContext& ctx) {
         }
         ctx.garageOrbitYawRad = orbitYawRad_;
 
-        // Subtle turntable HUD badge at bottom of 3D car viewport
+        // Frosted capsule turntable badge at bottom of 3D vehicle showcase
         const ImVec2 winPos = ImGui::GetWindowPos();
-        const float badgeW = std::min(orbitAreaW - UIManager::dp(ctx, 16.0f), UIManager::dp(ctx, 290.0f));
+        const float badgeW = std::min(orbitAreaW - UIManager::dp(ctx, 16.0f), UIManager::dp(ctx, 300.0f));
         const float badgeH = UIManager::dp(ctx, 36.0f);
         const ImVec2 bp0(winPos.x + (orbitAreaW - badgeW) * 0.5f,
                          winPos.y + bodyH - badgeH - UIManager::dp(ctx, 6.0f));
         const ImVec2 bp1(bp0.x + badgeW, bp0.y + badgeH);
         ImDrawList* draw = ImGui::GetWindowDrawList();
-        UIManager::drawChamferedRect(
-            draw, bp0, bp1, UIManager::dp(ctx, 7.0f), IM_COL32(10, 11, 24, 185), IM_COL32(0, 240, 255, 170), 1.2f);
+        UIManager::drawGlassCard(draw,
+                                 bp0,
+                                 bp1,
+                                 badgeH * 0.5f,
+                                 IM_COL32(22, 30, 62, 185),
+                                 IM_COL32(10, 14, 30, 205),
+                                 IM_COL32(0, 240, 255, 135),
+                                 1.15f,
+                                 false);
 
         const VehicleSpec& activeSpec = Catalog::vehicle(ctx.previewVehicleId);
         char hintBuf[96];
-        std::snprintf(hintBuf, sizeof(hintBuf), "%s  |  DRAG TO ORBIT 360", activeSpec.displayName);
-        const ImVec2 hintSize = ImGui::CalcTextSize(hintBuf);
-        draw->AddText(
-            ImVec2(bp0.x + (badgeW - hintSize.x) * 0.5f, bp0.y + (badgeH - hintSize.y) * 0.5f),
-            IM_COL32(0, 240, 255, 240),
-            hintBuf);
+        std::snprintf(hintBuf, sizeof(hintBuf), "%s  ·  DRAG TO ORBIT", activeSpec.displayName);
+        ImFont* disp = UIManager::displayFont();
+        const float px = ImGui::GetFontSize() * 0.84f;
+        const ImVec2 hintSize = disp->CalcTextSizeA(px, badgeW, 0.0f, hintBuf);
+        draw->AddText(disp,
+                      px,
+                      ImVec2(bp0.x + (badgeW - hintSize.x) * 0.5f, bp0.y + (badgeH - hintSize.y) * 0.5f),
+                      IM_COL32(180, 244, 255, 240),
+                      hintBuf);
     }
     UIManager::endNeonPanel();
     ImGui::PopStyleVar();
@@ -154,17 +164,25 @@ void GarageScreen::render(ScreenContext& ctx) {
                                   ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse,
                                   ctx,
                                   true,
-                                  IM_COL32(0, 240, 255, 210))) {
+                                  IM_COL32(115, 215, 255, 115))) {
         const float innerW = std::max(100.0f, ImGui::GetContentRegionAvail().x);
         const float tabGap = UIManager::dp(ctx, 8.0f);
         const float tabW = (innerW - tabGap) * 0.5f;
         const float tabH = UIManager::touchMinHeight(ctx);
 
-        if (UIManager::neonButton("VEHICLES", ImVec2(tabW, tabH), activeTab_ == Tab::Vehicles, true)) {
+        if (UIManager::neonSegmentedTab("VEHICLES",
+                                        ImVec2(tabW, tabH),
+                                        activeTab_ == Tab::Vehicles,
+                                        true,
+                                        NeonIcon::Car)) {
             activeTab_ = Tab::Vehicles;
         }
         ImGui::SameLine(0.0f, tabGap);
-        if (UIManager::neonButton("PAINT & NEON", ImVec2(tabW, tabH), activeTab_ == Tab::PaintAndNeon, true)) {
+        if (UIManager::neonSegmentedTab("PAINT & NEON",
+                                        ImVec2(tabW, tabH),
+                                        activeTab_ == Tab::PaintAndNeon,
+                                        true,
+                                        NeonIcon::Sparkle)) {
             activeTab_ = Tab::PaintAndNeon;
         }
 
@@ -187,9 +205,12 @@ void GarageScreen::render(ScreenContext& ctx) {
 }
 
 void GarageScreen::renderVehiclesTab(ScreenContext& ctx, float availW) {
-    const float cardW = std::max(UIManager::dp(ctx, 200.0f), availW - UIManager::dp(ctx, 8.0f));
+    const float cardW = std::max(UIManager::dp(ctx, 200.0f), availW - UIManager::dp(ctx, 6.0f));
     const float btnH = UIManager::touchMinHeight(ctx);
-    const float chamfer = UIManager::dp(ctx, 8.0f);
+    const float radius = UIManager::dp(ctx, 12.0f);
+    ImFont* disp = UIManager::displayFont();
+    ImFont* body = UIManager::bodyFont();
+    const float baseFont = ImGui::GetFontSize();
 
     const auto& vehicles = Catalog::vehicles();
     for (std::size_t i = 0; i < vehicles.size(); ++i) {
@@ -203,19 +224,28 @@ void GarageScreen::renderVehiclesTab(ScreenContext& ctx, float availW) {
 
         ImGui::PushID(static_cast<int>(i));
 
-        const float descH = ImGui::GetTextLineHeightWithSpacing() * 2.2f;
-        const float headerH = ImGui::GetTextLineHeightWithSpacing() + UIManager::dp(ctx, 10.0f);
+        const float descH = ImGui::GetTextLineHeightWithSpacing() * 2.15f;
+        const float headerH = ImGui::GetTextLineHeightWithSpacing() + UIManager::dp(ctx, 12.0f);
         const float cardH = headerH + descH + btnH + UIManager::dp(ctx, 22.0f);
 
         const ImVec2 p0 = ImGui::GetCursorScreenPos();
         const ImVec2 p1(p0.x + cardW, p0.y + cardH);
         ImDrawList* draw = ImGui::GetWindowDrawList();
 
-        const ImU32 fillCol = previewing ? IM_COL32(30, 18, 60, 228) : IM_COL32(14, 16, 36, 215);
-        const ImU32 borderCol = equipped ? IM_COL32(30, 255, 175, 240)
-                                         : (previewing ? IM_COL32(255, 0, 127, 240)
-                                                       : IM_COL32(0, 240, 255, 155));
-        UIManager::drawChamferedRect(draw, p0, p1, chamfer, fillCol, borderCol, previewing ? 1.8f : 1.3f);
+        const ImU32 topCol = previewing ? IM_COL32(42, 22, 74, 222) : IM_COL32(20, 26, 54, 205);
+        const ImU32 botCol = previewing ? IM_COL32(20, 12, 44, 232) : IM_COL32(11, 14, 32, 220);
+        const ImU32 borderCol = equipped ? IM_COL32(40, 245, 168, 215)
+                                         : (previewing ? IM_COL32(255, 52, 155, 220)
+                                                       : IM_COL32(115, 210, 255, 85));
+        UIManager::drawGlassCard(draw,
+                                 p0,
+                                 p1,
+                                 radius,
+                                 topCol,
+                                 botCol,
+                                 borderCol,
+                                 previewing || equipped ? 1.55f : 1.05f,
+                                 previewing || equipped);
 
         // Clicking card body previews vehicle in 3D turntable
         const float previewHitH = headerH + descH;
@@ -224,34 +254,49 @@ void GarageScreen::renderVehiclesTab(ScreenContext& ctx, float availW) {
             ctx.previewLoadoutChanged = true;
         }
 
-        const float padX = UIManager::dp(ctx, 12.0f);
-        draw->AddText(ImVec2(p0.x + padX, p0.y + UIManager::dp(ctx, 8.0f)),
-                      IM_COL32(245, 250, 255, 255),
+        const float padX = UIManager::dp(ctx, 14.0f);
+        const float namePx = baseFont * 1.04f;
+        draw->AddText(disp,
+                      namePx,
+                      ImVec2(p0.x + padX, p0.y + UIManager::dp(ctx, 10.0f)),
+                      IM_COL32(246, 252, 255, 255),
                       spec.displayName);
 
-        const char* tagText = spec.isHoverbike ? "HOVERBIKE" : "HYPER/CAR";
-        const ImVec2 tagSize = ImGui::CalcTextSize(tagText);
-        draw->AddText(ImVec2(p1.x - tagSize.x - padX, p0.y + UIManager::dp(ctx, 8.0f)),
-                      IM_COL32(0, 240, 255, 220),
-                      tagText);
+        const char* tagText = spec.isHoverbike ? "HOVERBIKE" : "HYPERCAR";
+        const float tagPx = baseFont * 0.72f;
+        const ImVec2 tagSz = disp->CalcTextSizeA(tagPx, 256.0f, 0.0f, tagText);
+        const float tagPadX = UIManager::dp(ctx, 10.0f);
+        const float tagH = UIManager::dp(ctx, 20.0f);
+        const ImVec2 tp1(p1.x - padX, p0.y + UIManager::dp(ctx, 9.0f) + tagH);
+        const ImVec2 tp0(tp1.x - tagSz.x - tagPadX * 2.0f, p0.y + UIManager::dp(ctx, 9.0f));
+        UIManager::drawPillBadge(draw,
+                                 tp0,
+                                 tp1,
+                                 IM_COL32(16, 36, 68, 210),
+                                 IM_COL32(0, 240, 255, 130),
+                                 tagText,
+                                 IM_COL32(130, 242, 255, 245),
+                                 tagPx);
 
-        ImGui::SetCursorScreenPos(ImVec2(p0.x + padX, p0.y + UIManager::dp(ctx, 8.0f) + ImGui::GetTextLineHeight() + UIManager::dp(ctx, 4.0f)));
+        ImGui::SetCursorScreenPos(ImVec2(p0.x + padX, p0.y + UIManager::dp(ctx, 12.0f) + namePx));
         ImGui::PushTextWrapPos(p1.x - padX);
-        ImGui::TextColored(ImVec4(0.76f, 0.86f, 0.96f, 0.92f), "%s", spec.description);
+        ImGui::TextColored(ImVec4(0.75f, 0.85f, 0.96f, 0.90f), "%s", spec.description);
         ImGui::PopTextWrapPos();
 
         const float actionY = p1.y - btnH - UIManager::dp(ctx, 10.0f);
         if (!unlocked) {
             char costBuf[48];
             std::snprintf(costBuf, sizeof(costBuf), "%u CR", spec.unlockCost);
-            draw->AddText(ImVec2(p0.x + padX, actionY + (btnH - ImGui::GetTextLineHeight()) * 0.5f),
-                          IM_COL32(255, 214, 56, 255),
+            draw->AddText(disp,
+                          baseFont * 0.94f,
+                          ImVec2(p0.x + padX, actionY + (btnH - ImGui::GetTextLineHeight()) * 0.5f),
+                          IM_COL32(255, 216, 64, 255),
                           costBuf);
 
             const bool canAfford = (ctx.profile != nullptr) && (ctx.profile->credits >= spec.unlockCost);
-            const float btnW = UIManager::dp(ctx, 132.0f);
+            const float btnW = UIManager::dp(ctx, 136.0f);
             ImGui::SetCursorScreenPos(ImVec2(p1.x - btnW - padX, actionY));
-            if (UIManager::neonButton("UNLOCK", ImVec2(btnW, btnH), true, canAfford)) {
+            if (UIManager::neonButton("UNLOCK", ImVec2(btnW, btnH), true, canAfford, NeonIcon::Lock)) {
                 if (ProgressionSystem::unlockVehicle(*ctx.profile, spec.id)) {
                     ProgressionSystem::equipVehicle(*ctx.profile, spec.id);
                     ctx.previewVehicleId = spec.id;
@@ -261,17 +306,20 @@ void GarageScreen::renderVehiclesTab(ScreenContext& ctx, float availW) {
             }
         } else {
             const char* statusText = equipped ? "EQUIPPED" : (previewing ? "PREVIEWING" : "UNLOCKED");
-            const ImU32 statusCol = equipped ? IM_COL32(80, 255, 180, 245) : IM_COL32(0, 240, 255, 210);
-            draw->AddText(ImVec2(p0.x + padX, actionY + (btnH - ImGui::GetTextLineHeight()) * 0.5f),
+            const ImU32 statusCol = equipped ? IM_COL32(60, 248, 175, 245) : IM_COL32(0, 240, 255, 215);
+            draw->AddText(body,
+                          baseFont * 0.92f,
+                          ImVec2(p0.x + padX, actionY + (btnH - ImGui::GetTextLineHeight()) * 0.5f),
                           statusCol,
                           statusText);
 
-            const float btnW = UIManager::dp(ctx, 132.0f);
+            const float btnW = UIManager::dp(ctx, 136.0f);
             ImGui::SetCursorScreenPos(ImVec2(p1.x - btnW - padX, actionY));
             if (UIManager::neonButton(equipped ? "EQUIPPED" : "EQUIP",
                                       ImVec2(btnW, btnH),
                                       !equipped,
-                                      !equipped && ctx.profile != nullptr)) {
+                                      !equipped && ctx.profile != nullptr,
+                                      equipped ? NeonIcon::Check : NeonIcon::None)) {
                 if (ProgressionSystem::equipVehicle(*ctx.profile, spec.id)) {
                     ctx.previewVehicleId = spec.id;
                     ctx.previewLoadoutChanged = true;
@@ -287,8 +335,11 @@ void GarageScreen::renderVehiclesTab(ScreenContext& ctx, float availW) {
 }
 
 void GarageScreen::renderPaintAndNeonTab(ScreenContext& ctx, float availW) {
-    const float contentW = std::max(UIManager::dp(ctx, 200.0f), availW - UIManager::dp(ctx, 8.0f));
+    const float contentW = std::max(UIManager::dp(ctx, 200.0f), availW - UIManager::dp(ctx, 6.0f));
     const float btnH = UIManager::touchMinHeight(ctx);
+    ImFont* disp = UIManager::displayFont();
+    ImFont* body = UIManager::bodyFont();
+    const float baseFont = ImGui::GetFontSize();
 
     UIManager::drawNeonHeading("CUSTOM VEHICLE COLORS");
 
@@ -296,7 +347,7 @@ void GarageScreen::renderPaintAndNeonTab(ScreenContext& ctx, float availW) {
         auto& colors = ctx.profile->equipped.vehicleColors;
         ImGui::PushItemWidth(std::max(UIManager::dp(ctx, 120.0f), contentW * 0.56f));
         ImGui::PushStyleVar(ImGuiStyleVar_FramePadding,
-                            ImVec2(UIManager::dp(ctx, 8.0f), UIManager::dp(ctx, 10.0f)));
+                            ImVec2(UIManager::dp(ctx, 10.0f), UIManager::dp(ctx, 10.0f)));
 
         bool deactivated = false;
         auto handlePicker = [&](const char* label, uint32_t& slot) {
@@ -324,7 +375,7 @@ void GarageScreen::renderPaintAndNeonTab(ScreenContext& ctx, float availW) {
         }
 
         ImGui::Spacing();
-        if (UIManager::neonButton("RESET TO DEFAULT", ImVec2(contentW, btnH), false, true)) {
+        if (UIManager::neonButton("RESET COLORS", ImVec2(contentW, btnH), false, true, NeonIcon::Restart)) {
             const VehicleVisualColors def = Catalog::defaultVehicleColors(ctx.previewVehicleId);
             colors.primaryRgba = packRgba(def.body);
             colors.trimRgba = packRgba(def.trim);
@@ -340,7 +391,7 @@ void GarageScreen::renderPaintAndNeonTab(ScreenContext& ctx, float availW) {
     UIManager::drawNeonHeading("NEON PALETTE PRESETS");
 
     const auto& palettes = Catalog::palettes();
-    const float chamfer = UIManager::dp(ctx, 7.0f);
+    const float radius = UIManager::dp(ctx, 11.0f);
 
     for (std::size_t i = 0; i < palettes.size(); ++i) {
         const PaletteSpec& pal = palettes[i];
@@ -357,53 +408,63 @@ void GarageScreen::renderPaintAndNeonTab(ScreenContext& ctx, float availW) {
         const ImVec2 p1(p0.x + contentW, p0.y + rowH);
         ImDrawList* draw = ImGui::GetWindowDrawList();
 
-        const ImU32 fillCol = previewing ? IM_COL32(30, 18, 60, 228) : IM_COL32(14, 16, 36, 215);
-        const ImU32 borderCol = equipped ? IM_COL32(30, 255, 175, 240)
-                                         : (previewing ? IM_COL32(255, 0, 127, 240)
-                                                       : IM_COL32(0, 240, 255, 155));
-        UIManager::drawChamferedRect(draw, p0, p1, chamfer, fillCol, borderCol, previewing ? 1.8f : 1.3f);
+        const ImU32 topCol = previewing ? IM_COL32(42, 22, 74, 222) : IM_COL32(20, 26, 54, 205);
+        const ImU32 botCol = previewing ? IM_COL32(20, 12, 44, 232) : IM_COL32(11, 14, 32, 220);
+        const ImU32 borderCol = equipped ? IM_COL32(40, 245, 168, 215)
+                                         : (previewing ? IM_COL32(255, 52, 155, 220)
+                                                       : IM_COL32(115, 210, 255, 85));
+        UIManager::drawGlassCard(draw,
+                                 p0,
+                                 p1,
+                                 radius,
+                                 topCol,
+                                 botCol,
+                                 borderCol,
+                                 previewing || equipped ? 1.55f : 1.05f,
+                                 previewing || equipped);
 
-        const float actionW = UIManager::dp(ctx, 114.0f);
+        const float actionW = UIManager::dp(ctx, 120.0f);
         const float hitW = std::max(60.0f, contentW - actionW - UIManager::dp(ctx, 16.0f));
         if (ImGui::InvisibleButton("##PreviewPalette", ImVec2(hitW, rowH))) {
             ctx.previewPaletteId = pal.id;
             ctx.previewLoadoutChanged = true;
         }
 
-        // Swatch boxes showing Primary + Secondary palette colors (live animated if Prismatic)
+        // Pill swatches showing Primary + Secondary palette colors
         const PaletteColors resolved =
             Catalog::resolvePaletteColors(pal.id, ctx.elapsedTimeSec, ctx.activeTrackBpm);
-        const float swatchS = UIManager::dp(ctx, 22.0f);
-        const float sx = p0.x + UIManager::dp(ctx, 10.0f);
+        const float swatchS = UIManager::dp(ctx, 24.0f);
+        const float sx = p0.x + UIManager::dp(ctx, 12.0f);
         const float sy = p0.y + (rowH - swatchS) * 0.5f;
-        draw->AddRectFilled(
-            ImVec2(sx, sy),
-            ImVec2(sx + swatchS, sy + swatchS),
-            ImGui::ColorConvertFloat4ToU32(ImVec4(resolved.primary.r, resolved.primary.g, resolved.primary.b, 1.0f)),
-            3.0f);
-        draw->AddRectFilled(
-            ImVec2(sx + swatchS + UIManager::dp(ctx, 4.0f), sy),
-            ImVec2(sx + swatchS * 2.0f + UIManager::dp(ctx, 4.0f), sy + swatchS),
-            ImGui::ColorConvertFloat4ToU32(ImVec4(resolved.secondary.r, resolved.secondary.g, resolved.secondary.b, 1.0f)),
-            3.0f);
+        const ImU32 pCol1 = ImGui::ColorConvertFloat4ToU32(
+            ImVec4(resolved.primary.r, resolved.primary.g, resolved.primary.b, 1.0f));
+        const ImU32 pCol2 = ImGui::ColorConvertFloat4ToU32(
+            ImVec4(resolved.secondary.r, resolved.secondary.g, resolved.secondary.b, 1.0f));
+        draw->AddCircleFilled(ImVec2(sx + swatchS * 0.5f, sy + swatchS * 0.5f), swatchS * 0.48f, pCol1, 20);
+        draw->AddCircle(ImVec2(sx + swatchS * 0.5f, sy + swatchS * 0.5f), swatchS * 0.48f, IM_COL32(255, 255, 255, 110), 20, 1.1f);
+        draw->AddCircleFilled(ImVec2(sx + swatchS * 1.25f, sy + swatchS * 0.5f), swatchS * 0.48f, pCol2, 20);
+        draw->AddCircle(ImVec2(sx + swatchS * 1.25f, sy + swatchS * 0.5f), swatchS * 0.48f, IM_COL32(255, 255, 255, 110), 20, 1.1f);
 
-        const float tx = sx + swatchS * 2.0f + UIManager::dp(ctx, 14.0f);
-        draw->AddText(ImVec2(tx, p0.y + UIManager::dp(ctx, 10.0f)),
-                      IM_COL32(244, 250, 255, 255),
+        const float tx = sx + swatchS * 2.0f + UIManager::dp(ctx, 12.0f);
+        draw->AddText(disp,
+                      baseFont * 0.96f,
+                      ImVec2(tx, p0.y + UIManager::dp(ctx, 10.0f)),
+                      IM_COL32(246, 252, 255, 255),
                       pal.displayName);
 
         if (!unlocked) {
             char costBuf[40];
             std::snprintf(costBuf, sizeof(costBuf), "%u CR", pal.unlockCost);
-            draw->AddText(
-                ImVec2(tx, p0.y + UIManager::dp(ctx, 12.0f) + ImGui::GetTextLineHeight()),
-                IM_COL32(255, 214, 56, 255),
-                costBuf);
+            draw->AddText(body,
+                          baseFont * 0.90f,
+                          ImVec2(tx, p0.y + UIManager::dp(ctx, 13.0f) + ImGui::GetTextLineHeight()),
+                          IM_COL32(255, 214, 56, 255),
+                          costBuf);
 
             const bool canAfford = (ctx.profile != nullptr) && (ctx.profile->credits >= pal.unlockCost);
             ImGui::SetCursorScreenPos(ImVec2(p1.x - actionW - UIManager::dp(ctx, 10.0f),
                                              p0.y + (rowH - btnH) * 0.5f));
-            if (UIManager::neonButton("UNLOCK", ImVec2(actionW, btnH), true, canAfford)) {
+            if (UIManager::neonButton("UNLOCK", ImVec2(actionW, btnH), true, canAfford, NeonIcon::Lock)) {
                 if (ProgressionSystem::unlockPalette(*ctx.profile, pal.id)) {
                     ProgressionSystem::equipPalette(*ctx.profile, pal.id);
                     ctx.previewPaletteId = pal.id;
@@ -412,17 +473,19 @@ void GarageScreen::renderPaintAndNeonTab(ScreenContext& ctx, float availW) {
                 }
             }
         } else {
-            draw->AddText(
-                ImVec2(tx, p0.y + UIManager::dp(ctx, 12.0f) + ImGui::GetTextLineHeight()),
-                equipped ? IM_COL32(80, 255, 180, 240) : IM_COL32(0, 240, 255, 210),
-                equipped ? "EQUIPPED" : (pal.isPrismatic ? "BPM RAINBOW" : "UNLOCKED"));
+            draw->AddText(body,
+                          baseFont * 0.90f,
+                          ImVec2(tx, p0.y + UIManager::dp(ctx, 13.0f) + ImGui::GetTextLineHeight()),
+                          equipped ? IM_COL32(60, 248, 175, 240) : IM_COL32(0, 240, 255, 210),
+                          equipped ? "EQUIPPED" : (pal.isPrismatic ? "BPM RAINBOW" : "UNLOCKED"));
 
             ImGui::SetCursorScreenPos(ImVec2(p1.x - actionW - UIManager::dp(ctx, 10.0f),
                                              p0.y + (rowH - btnH) * 0.5f));
             if (UIManager::neonButton(equipped ? "ACTIVE" : "EQUIP",
                                       ImVec2(actionW, btnH),
                                       !equipped,
-                                      !equipped && ctx.profile != nullptr)) {
+                                      !equipped && ctx.profile != nullptr,
+                                      equipped ? NeonIcon::Check : NeonIcon::None)) {
                 if (ProgressionSystem::equipPalette(*ctx.profile, pal.id)) {
                     ctx.previewPaletteId = pal.id;
                     ctx.previewLoadoutChanged = true;

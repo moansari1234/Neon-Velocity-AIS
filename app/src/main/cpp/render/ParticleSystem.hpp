@@ -78,6 +78,7 @@ private:
         float size = 0.18f;
         float drag = 1.5f;
         float gravity = 0.0f;
+        bool isStreak = false;
         bool active = false;
     };
 

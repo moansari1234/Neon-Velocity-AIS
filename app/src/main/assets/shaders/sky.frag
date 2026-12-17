@@ -28,108 +28,148 @@ float hash21(vec2 p) {
     return fract(p.x * p.y);
 }
 
+float valueNoise(vec2 p) {
+    vec2 i = floor(p);
+    vec2 f = fract(p);
+    vec2 u = f * f * (3.0 - 2.0 * f);
+    float a = hash21(i);
+    float b = hash21(i + vec2(1.0, 0.0));
+    float c = hash21(i + vec2(0.0, 1.0));
+    float d = hash21(i + vec2(1.0, 1.0));
+    return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
+}
+
 void main() {
     float aspect = max(0.5, uCameraPos.w);
     vec2 uv = vec2(vNdc.x * aspect, vNdc.y);
     int mapId = int(floor(uMapState.x + 0.5));
 
-    // Horizon line shifts subtly with track curve Y
     float horizonY = -0.05 + uTrackParams.z * 0.08;
     float skyH = clamp((vNdc.y - horizonY) * 0.95, 0.0, 1.0);
 
-    vec3 skyTop = vec3(0.018, 0.014, 0.058);
-    vec3 skyMid = vec3(0.090, 0.026, 0.195);
-    vec3 skyHorizon = mix(vec3(0.24, 0.03, 0.30), uPrimaryColor.rgb * 0.44, 0.55);
+    vec3 skyTop = vec3(0.012, 0.016, 0.048);
+    vec3 skyMid = vec3(0.068, 0.024, 0.165);
+    vec3 skyHorizon = mix(vec3(0.26, 0.04, 0.34), uPrimaryColor.rgb * 0.42, 0.50);
 
     if (mapId == 1) {
-        // Cyberpunk Metropolis: deep electric indigo cyber-night sky
-        skyTop = vec3(0.010, 0.014, 0.042);
-        skyMid = vec3(0.028, 0.034, 0.105);
-        skyHorizon = mix(vec3(0.06, 0.05, 0.16), mix(uPrimaryColor.rgb, uSecondaryColor.rgb, 0.55) * 0.28, 0.55);
+        skyTop = vec3(0.008, 0.012, 0.036);
+        skyMid = vec3(0.024, 0.030, 0.095);
+        skyHorizon = mix(vec3(0.05, 0.04, 0.14), mix(uPrimaryColor.rgb, uSecondaryColor.rgb, 0.55) * 0.25, 0.55);
     } else if (mapId == 2) {
-        // Vaporwave Ocean Grid: pastel-neon twilight horizon
-        skyTop = vec3(0.025, 0.016, 0.088);
-        skyMid = mix(vec3(0.14, 0.04, 0.26), uSecondaryColor.rgb * 0.22, 0.42);
-        skyHorizon = mix(uPrimaryColor.rgb * 0.42, uSecondaryColor.rgb * 0.38, 0.48);
+        skyTop = vec3(0.018, 0.016, 0.075);
+        skyMid = mix(vec3(0.12, 0.035, 0.24), uSecondaryColor.rgb * 0.18, 0.38);
+        skyHorizon = mix(uPrimaryColor.rgb * 0.40, uSecondaryColor.rgb * 0.36, 0.45);
     } else if (mapId == 3) {
-        // Neon Hyperspace Tunnel: deep hyperspace void
-        skyTop = vec3(0.006, 0.006, 0.022);
-        skyMid = vec3(0.016, 0.012, 0.052);
+        skyTop = vec3(0.005, 0.006, 0.020);
+        skyMid = vec3(0.014, 0.012, 0.048);
         skyHorizon = mix(vec3(0.04, 0.02, 0.10), uPrimaryColor.rgb * 0.18, 0.45);
     } else if (mapId == 4) {
-        // Orbital Space Ring: deep cosmos & subtle nebula bands
         float nebWave = 0.5 + 0.5 * sin(uv.x * 2.4 + uv.y * 3.1 + uTimeParams.z * 0.08);
-        skyTop = vec3(0.005, 0.006, 0.020);
+        skyTop = vec3(0.004, 0.005, 0.018);
         skyMid = mix(vec3(0.014, 0.016, 0.055), uSecondaryColor.rgb * 0.10, nebWave * 0.45);
-        skyHorizon = mix(vec3(0.018, 0.012, 0.052), uPrimaryColor.rgb * 0.12, 0.35 + 0.25 * nebWave);
+        skyHorizon = mix(vec3(0.016, 0.012, 0.050), uPrimaryColor.rgb * 0.12, 0.35 + 0.25 * nebWave);
     }
 
-    vec3 col = mix(skyHorizon, skyMid, smoothstep(0.0, 0.38, skyH));
-    col = mix(col, skyTop, smoothstep(0.32, 0.95, skyH));
+    vec3 col = mix(skyHorizon, skyMid, smoothstep(0.0, 0.36, skyH));
+    col = mix(col, skyTop, smoothstep(0.28, 0.92, skyH));
+
+    // Subtle cosmic Milky Way nebula mist in upper corners
+    if (mapId == 0 || mapId == 2 || mapId == 4) {
+        float diag = uv.x * 0.55 - uv.y * 0.95;
+        float band = exp(-diag * diag * 3.2) * smoothstep(0.10, 0.65, skyH);
+        float cloud = valueNoise(uv * 3.6 + vec2(0.0, uTimeParams.z * 0.01)) * 0.65
+                    + valueNoise(uv * 7.8) * 0.35;
+        vec3 nebCol = mix(vec3(0.10, 0.14, 0.38), uPrimaryColor.rgb * 0.35, 0.42);
+        col += nebCol * band * cloud * 0.48;
+    }
 
     // Below horizon void / reflection
     if (vNdc.y < horizonY) {
         float below = clamp((horizonY - vNdc.y) * 3.0, 0.0, 1.0);
-        vec3 abyssCol = (mapId == 4) ? vec3(0.005, 0.007, 0.024) : vec3(0.014, 0.010, 0.038);
-        col = mix(skyHorizon * 0.65, abyssCol, below);
+        vec3 abyssCol = (mapId == 4) ? vec3(0.004, 0.006, 0.020) : vec3(0.012, 0.008, 0.032);
+        col = mix(skyHorizon * 0.60, abyssCol, below);
     }
 
-    // Subtle twinkling stars (full-screen in Orbital Space Ring, upper sky in others)
-    float starMask = (mapId == 4) ? 1.0 : smoothstep(horizonY + 0.04, horizonY + 0.35, vNdc.y);
+    // Faint overhead twilight cyber perspective grid in upper sky (subtle atmosphere)
+    if (mapId != 3 && vNdc.y > horizonY + 0.06) {
+        float skyDepth = 1.0 / max(0.08, vNdc.y - horizonY + 0.04);
+        vec2 gCoord = vec2(uv.x * skyDepth * 0.70, skyDepth * 0.85 + uTimeParams.y * 0.015);
+        vec2 gf = abs(fract(gCoord - 0.5) - 0.5);
+        float gLine = 1.0 - smoothstep(0.015, 0.048, min(gf.x, gf.y));
+        float gFade = smoothstep(0.12, 0.60, skyH) * (1.0 - smoothstep(0.65, 1.0, skyH));
+        col += mix(uSecondaryColor.rgb, vec3(0.28, 0.38, 0.85), 0.65) * gLine * gFade * 0.11;
+    }
+
+    // Multi-scale crisp twinkling stars
+    float starMask = (mapId == 4) ? 1.0 : smoothstep(horizonY + 0.06, horizonY + 0.36, vNdc.y);
     if (starMask > 0.001) {
-        float density = (mapId == 4) ? 68.0 : 55.0;
-        float threshold = (mapId == 4) ? 0.955 : 0.975;
-        vec2 starCoord = (uv + vec2(uTrackParams.y * 0.04, uTrackParams.z * 0.02)) * density;
-        vec2 starGrid = floor(starCoord);
-        vec2 starLocal = fract(starCoord) - 0.5;
-        float rnd = hash21(starGrid);
-        if (rnd > threshold) {
-            float d = length(starLocal);
-            float twinkle = 0.65 + 0.35 * sin(uTimeParams.z * 2.4 + rnd * 62.0);
-            float star = smoothstep(0.22, 0.02, d) * twinkle * starMask;
-            vec3 starTint = mix(vec3(0.85, 0.92, 1.0), uSecondaryColor.rgb, fract(rnd * 19.3) * 0.35);
-            col += starTint * star;
+        float densityA = (mapId == 4) ? 74.0 : 58.0;
+        vec2 scA = (uv + vec2(uTrackParams.y * 0.03, uTrackParams.z * 0.015)) * densityA;
+        float rndA = hash21(floor(scA));
+        if (rndA > 0.968) {
+            float d = length(fract(scA) - 0.5);
+            float twinkle = 0.65 + 0.35 * sin(uTimeParams.z * 2.2 + rndA * 60.0);
+            float star = smoothstep(0.20, 0.015, d) * twinkle * starMask;
+            vec3 starTint = mix(vec3(0.86, 0.93, 1.0), uSecondaryColor.rgb, fract(rndA * 21.7) * 0.35);
+            col += starTint * star * 1.15;
+        }
+        vec2 scB = (uv + vec2(uTrackParams.y * 0.015, 0.0)) * 112.0;
+        float rndB = hash21(floor(scB) + 17.3);
+        if (rndB > 0.974) {
+            float dB = length(fract(scB) - 0.5);
+            float starB = smoothstep(0.18, 0.02, dB) * starMask * 0.55;
+            col += vec3(0.75, 0.82, 1.0) * starB;
         }
     }
 
     vec3 glowOut = vec3(0.0);
 
-    // Segmented Retro Outrun Horizon Sun (Outrun Sunset & Vaporwave Ocean)
+    // Huge Warm Gold-to-Orange-to-Magenta Segmented Retro Sun (Outrun Sunset & Vaporwave Ocean)
     if (mapId == 0 || mapId == 2) {
-        vec2 sunCenter = vec2(uTrackParams.y * 0.32, horizonY + 0.28);
+        vec2 sunCenter = vec2(uTrackParams.y * 0.28, horizonY + 0.29);
         float subPulse = max(uTimeParams.w, uAudioStats.x);
-        float sunRadius = 0.30 + subPulse * 0.024;
+        float sunRadius = 0.33 + subPulse * 0.018;
         float dist = length(uv - sunCenter);
 
-        if (dist < sunRadius * 1.45 && vNdc.y > horizonY - 0.02) {
-            float sunMask = 1.0 - smoothstep(sunRadius - 0.008, sunRadius + 0.008, dist);
+        if (dist < sunRadius * 1.75 && vNdc.y > horizonY - 0.03) {
+            float sunMask = 1.0 - smoothstep(sunRadius - 0.005, sunRadius + 0.005, dist);
             float tSun = clamp((uv.y - (sunCenter.y - sunRadius)) / (2.0 * sunRadius), 0.0, 1.0);
-            vec3 sunBot = uPrimaryColor.rgb * 1.15;
-            vec3 sunTop = (mapId == 2) ? mix(vec3(1.0, 0.85, 0.35), uSecondaryColor.rgb, 0.30)
-                                       : vec3(1.0, 0.85, 0.16);
-            vec3 sunCol = mix(sunBot, sunTop, pow(max(tSun, 0.0001), 0.85));
 
-            // Horizontal scanline bands across lower half of sun
+            vec3 sunBot = mix(uPrimaryColor.rgb, vec3(1.0, 0.14, 0.48), 0.45);
+            vec3 sunMid = vec3(1.0, 0.46, 0.20);
+            vec3 sunTop = (mapId == 2) ? mix(vec3(1.0, 0.86, 0.36), uSecondaryColor.rgb, 0.22)
+                                       : vec3(1.0, 0.87, 0.30);
+
+            vec3 sunCol = mix(sunBot, sunMid, smoothstep(0.05, 0.52, tSun));
+            sunCol = mix(sunCol, sunTop, smoothstep(0.48, 0.92, tSun));
+
+            // Crisp scanline bands across lower 58% of sun disc
             float bandMask = 1.0;
-            if (tSun < 0.56) {
-                float stripes = fract(tSun * 15.0);
-                float cutWidth = mix(0.42, 0.08, tSun / 0.56);
-                bandMask = smoothstep(cutWidth - 0.04, cutWidth + 0.04, stripes);
+            if (tSun < 0.58) {
+                float stripes = fract(tSun * 12.0);
+                float cutWidth = mix(0.46, 0.06, tSun / 0.58);
+                bandMask = smoothstep(cutWidth - 0.03, cutWidth + 0.03, stripes);
             }
 
-            float halo = exp(-max(0.0, dist - sunRadius * 0.85) * 7.5) * 0.55;
-            col += mix(uPrimaryColor.rgb, vec3(1.0, 0.45, 0.25), 0.35) * halo;
-            col = mix(col, sunCol * 1.25, sunMask * bandMask);
-            glowOut += sunCol * sunMask * bandMask * (0.95 + 0.30 * subPulse);
+            // Lush smooth sunset atmospheric halo
+            float haloInner = exp(-max(0.0, dist - sunRadius * 0.92) * 6.5) * 0.62;
+            float haloOuter = exp(-max(0.0, dist - sunRadius * 0.70) * 2.4) * 0.22;
+            vec3 haloCol = mix(vec3(1.0, 0.32, 0.42), vec3(1.0, 0.64, 0.28), tSun);
+            col += haloCol * (haloInner + haloOuter);
+            glowOut += haloCol * haloInner * 0.55;
+
+            float discGain = sunMask * bandMask;
+            col = mix(col, sunCol * 1.30, discGain);
+            glowOut += sunCol * discGain * (1.05 + 0.22 * subPulse);
         }
     }
 
-    // Horizon laser bloom line (subtle in Orbital / Hyperspace, vivid in open highway maps)
-    float horizonStrength = (mapId == 3 || mapId == 4) ? 0.18 : 0.52;
-    float hLine = exp(-abs(vNdc.y - horizonY) * 28.0);
-    vec3 horizonGlow = mix(uPrimaryColor.rgb, uSecondaryColor.rgb, 0.35 + 0.25 * uEffectParams.x);
+    // Subtle atmospheric horizon glow band
+    float horizonStrength = (mapId == 3 || mapId == 4) ? 0.16 : 0.46;
+    float hLine = exp(-abs(vNdc.y - horizonY) * 22.0);
+    vec3 horizonGlow = mix(uPrimaryColor.rgb, uSecondaryColor.rgb, 0.28 + 0.22 * uEffectParams.x);
     col += horizonGlow * hLine * horizonStrength;
-    glowOut += horizonGlow * hLine * horizonStrength;
+    glowOut += horizonGlow * hLine * horizonStrength * 0.85;
 
     fragColor = vec4(col, 1.0);
     emissiveColor = vec4(glowOut, 1.0);
