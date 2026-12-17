@@ -23,13 +23,13 @@
 <!-- APK_DOWNLOADS_START -->
 ## Downloads (Latest APK)
 
-> **Latest Build:** Automatically built on every push to the default branch and published to [**Releases (`latest`)**](https://github.com/moansari1234/neon-velocity/releases/tag/latest) and [**GitHub Actions**](https://github.com/moansari1234/neon-velocity/actions/workflows/build-apk.yml).
+> **Latest Build:** Automatically built & signed on every push to the default branch and published to [**Releases (`latest`)**](https://github.com/moansari1234/neon-velocity/releases/tag/latest) and [**GitHub Actions**](https://github.com/moansari1234/neon-velocity/actions/workflows/build-apk.yml).
 
 | Package | Direct Download | Notes |
 | :--- | :--- | :--- |
-| **Debug APK** | [**Download `neon-velocity-debug.apk`**](https://github.com/moansari1234/neon-velocity/releases/download/latest/neon-velocity-debug.apk) | Debug-signed — install directly on Android 8.0+ |
-| **Release APK** | [**Download `neon-velocity-release-unsigned.apk`**](https://github.com/moansari1234/neon-velocity/releases/download/latest/neon-velocity-release-unsigned.apk) | Unsigned release APK |
-| **Release Bundle** | [**Download `neon-velocity-release.aab`**](https://github.com/moansari1234/neon-velocity/releases/download/latest/neon-velocity-release.aab) | Unsigned Android App Bundle |
+| **Release APK** | [**Download `neon-velocity-release.apk`**](https://github.com/moansari1234/neon-velocity/releases/download/latest/neon-velocity-release.apk) | Signed release build — install directly on Android 8.0+ |
+| **Release Bundle** | [**Download `neon-velocity-release.aab`**](https://github.com/moansari1234/neon-velocity/releases/download/latest/neon-velocity-release.aab) | Signed Android App Bundle |
+| **Debug APK** | [**Download `neon-velocity-debug.apk`**](https://github.com/moansari1234/neon-velocity/releases/download/latest/neon-velocity-debug.apk) | Debuggable build for local testing |
 <!-- APK_DOWNLOADS_END -->
 
 ---
@@ -54,7 +54,7 @@
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 ```
 
-Every push to GitHub automatically runs the C++20 Catch2 test suite, compiles the Android Debug APK, Release APK, and Release AAB, uploads build artifacts, updates the **`latest`** Release, and refreshes the download table above with commit, timestamp, and file sizes.
+Every push to GitHub automatically runs the C++20 Catch2 test suite, compiles and signs the Release APK and Release AAB (using `RELEASE_KEYSTORE_BASE64`, `RELEASE_STORE_PASSWORD`, `RELEASE_KEY_ALIAS`, and `RELEASE_KEY_PASSWORD` repository secrets when configured, or a consistent fallback key otherwise), uploads build artifacts, updates the **`latest`** Release, and refreshes the download table above.
 
 ---
 

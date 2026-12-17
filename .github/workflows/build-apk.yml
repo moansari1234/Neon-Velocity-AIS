@@ -89,14 +89,65 @@ jobs:
       - name: Build Debug APK, Release APK, and Release AAB
         run: ./gradlew assembleDebug assembleRelease bundleRelease --no-daemon --stacktrace
 
-      - name: Stage cleanly named APK and AAB outputs
+      - name: Stage and sign Debug APK, Release APK, and Release AAB
         shell: bash
+        env:
+          RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+          RELEASE_STORE_PASSWORD: ${{ secrets.RELEASE_STORE_PASSWORD }}
+          RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
+          RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
         run: |
+          ANDROID_SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          BUILD_TOOLS_DIR="$ANDROID_SDK/build-tools/35.0.0"
           STAGE="${{ runner.temp }}/release-assets"
           mkdir -p "$STAGE"
-          cp app/build/outputs/apk/debug/*.apk "$STAGE/neon-velocity-debug.apk"
-          cp app/build/outputs/apk/release/*.apk "$STAGE/neon-velocity-release-unsigned.apk"
-          cp app/build/outputs/bundle/release/*.aab "$STAGE/neon-velocity-release.aab"
+
+          RAW_DEBUG_APK="$(ls app/build/outputs/apk/debug/*.apk | head -n 1)"
+          RAW_RELEASE_APK="$(ls app/build/outputs/apk/release/*.apk | head -n 1)"
+          RAW_RELEASE_AAB="$(ls app/build/outputs/bundle/release/*.aab | head -n 1)"
+
+          cp "$RAW_DEBUG_APK" "$STAGE/neon-velocity-debug.apk"
+          cp "$RAW_RELEASE_AAB" "$STAGE/neon-velocity-release.aab"
+
+          if [ -n "${RELEASE_KEYSTORE_BASE64:-}" ]; then
+            SIGN_KS="${{ runner.temp }}/release.keystore"
+            printf '%s' "$RELEASE_KEYSTORE_BASE64" | tr -d '\r\n ' | base64 -d > "$SIGN_KS"
+            export SIGN_STORE_PASS="${RELEASE_STORE_PASSWORD:?RELEASE_STORE_PASSWORD secret is required}"
+            export SIGN_KEY_ALIAS="${RELEASE_KEY_ALIAS:?RELEASE_KEY_ALIAS secret is required}"
+            export SIGN_KEY_PASS="${RELEASE_KEY_PASSWORD:-$RELEASE_STORE_PASSWORD}"
+            SIGNING_MODE="Signed with Release Keystore (GitHub Secret)"
+            SIGNING_BADGE="Signed (Release Keystore)"
+          else
+            SIGN_KS="debug.keystore"
+            export SIGN_STORE_PASS="android"
+            export SIGN_KEY_ALIAS="androiddebugkey"
+            export SIGN_KEY_PASS="android"
+            SIGNING_MODE="Signed with fallback debug key (set RELEASE_KEYSTORE_BASE64 secret for Play Store key)"
+            SIGNING_BADGE="Signed (Fallback Key)"
+          fi
+
+          "$BUILD_TOOLS_DIR/zipalign" -f -p 4 "$RAW_RELEASE_APK" "${{ runner.temp }}/release-aligned.apk"
+          "$BUILD_TOOLS_DIR/apksigner" sign \
+            --ks "$SIGN_KS" \
+            --ks-pass env:SIGN_STORE_PASS \
+            --ks-key-alias "$SIGN_KEY_ALIAS" \
+            --key-pass env:SIGN_KEY_PASS \
+            --out "$STAGE/neon-velocity-release.apk" \
+            "${{ runner.temp }}/release-aligned.apk"
+          "$BUILD_TOOLS_DIR/apksigner" verify "$STAGE/neon-velocity-release.apk"
+
+          jarsigner \
+            -digestalg SHA-256 \
+            -keystore "$SIGN_KS" \
+            -storepass:env SIGN_STORE_PASS \
+            -keypass:env SIGN_KEY_PASS \
+            "$STAGE/neon-velocity-release.aab" \
+            "$SIGN_KEY_ALIAS"
+          jarsigner -verify "$STAGE/neon-velocity-release.aab"
+
+          rm -f "${{ runner.temp }}/release-aligned.apk" "${{ runner.temp }}/release.keystore"
+          echo "SIGNING_MODE=$SIGNING_MODE" >> "$GITHUB_ENV"
+          echo "SIGNING_BADGE=$SIGNING_BADGE" >> "$GITHUB_ENV"
           ls -lh "$STAGE"
 
       - name: Upload Debug APK
@@ -107,15 +158,15 @@ jobs:
           retention-days: 30
           if-no-files-found: error
 
-      - name: Upload Release APK
+      - name: Upload Signed Release APK
         uses: actions/upload-artifact@v4
         with:
           name: neon-velocity-release-apk
-          path: ${{ runner.temp }}/release-assets/neon-velocity-release-unsigned.apk
+          path: ${{ runner.temp }}/release-assets/neon-velocity-release.apk
           retention-days: 30
           if-no-files-found: error
 
-      - name: Upload Release AAB
+      - name: Upload Signed Release AAB
         uses: actions/upload-artifact@v4
         with:
           name: neon-velocity-release-aab
@@ -134,13 +185,13 @@ jobs:
           body: |
             Automated build from commit `${{ github.sha }}` on `${{ github.ref_name }}`.
 
-            - **`neon-velocity-debug.apk`** — Signed with debug key; ready to sideload directly on Android 8.0+ devices.
-            - **`neon-velocity-release-unsigned.apk`** — Release build (unsigned).
-            - **`neon-velocity-release.aab`** — Android App Bundle (unsigned).
+            - **`neon-velocity-release.apk`** — Signed Release APK (${{ env.SIGNING_MODE }})
+            - **`neon-velocity-release.aab`** — Signed Android App Bundle (${{ env.SIGNING_MODE }})
+            - **`neon-velocity-debug.apk`** — Debug APK
           files: |
-            ${{ runner.temp }}/release-assets/neon-velocity-debug.apk
-            ${{ runner.temp }}/release-assets/neon-velocity-release-unsigned.apk
+            ${{ runner.temp }}/release-assets/neon-velocity-release.apk
             ${{ runner.temp }}/release-assets/neon-velocity-release.aab
+            ${{ runner.temp }}/release-assets/neon-velocity-debug.apk
 
       - name: Publish Versioned GitHub Release on tag
         if: startsWith(github.ref, 'refs/tags/v')
@@ -148,9 +199,9 @@ jobs:
         with:
           generate_release_notes: true
           files: |
-            ${{ runner.temp }}/release-assets/neon-velocity-debug.apk
-            ${{ runner.temp }}/release-assets/neon-velocity-release-unsigned.apk
+            ${{ runner.temp }}/release-assets/neon-velocity-release.apk
             ${{ runner.temp }}/release-assets/neon-velocity-release.aab
+            ${{ runner.temp }}/release-assets/neon-velocity-debug.apk
 
       - name: Update README with latest APK links
         if: github.event_name == 'push' && github.ref_type == 'branch' && github.ref_name == github.event.repository.default_branch
@@ -161,11 +212,12 @@ jobs:
           SHORT_SHA="${GITHUB_SHA::7}"
           BUILD_DATE="$(date -u '+%Y-%m-%d %H:%M UTC')"
           RUN_URL="${{ github.server_url }}/${REPO}/actions/runs/${{ github.run_id }}"
+          SIGNING_BADGE="${{ env.SIGNING_BADGE }}"
           DEBUG_MB="$(awk -v s="$(wc -c < "$STAGE/neon-velocity-debug.apk")" 'BEGIN { printf "%.1f MB", s/1048576 }')"
-          RELEASE_MB="$(awk -v s="$(wc -c < "$STAGE/neon-velocity-release-unsigned.apk")" 'BEGIN { printf "%.1f MB", s/1048576 }')"
+          RELEASE_MB="$(awk -v s="$(wc -c < "$STAGE/neon-velocity-release.apk")" 'BEGIN { printf "%.1f MB", s/1048576 }')"
           AAB_MB="$(awk -v s="$(wc -c < "$STAGE/neon-velocity-release.aab")" 'BEGIN { printf "%.1f MB", s/1048576 }')"
 
-          export REPO SHORT_SHA BUILD_DATE RUN_URL DEBUG_MB RELEASE_MB AAB_MB
+          export REPO SHORT_SHA BUILD_DATE RUN_URL SIGNING_BADGE DEBUG_MB RELEASE_MB AAB_MB
           python3 - <<'PY'
           import os, re, pathlib, textwrap
 
@@ -176,6 +228,7 @@ jobs:
           short_sha = os.environ["SHORT_SHA"]
           build_date = os.environ["BUILD_DATE"]
           run_url = os.environ["RUN_URL"]
+          signing_badge = os.environ["SIGNING_BADGE"]
           debug_mb = os.environ["DEBUG_MB"]
           release_mb = os.environ["RELEASE_MB"]
           aab_mb = os.environ["AAB_MB"]
@@ -196,13 +249,13 @@ jobs:
           <!-- APK_DOWNLOADS_START -->
           ## Downloads (Latest APK)
 
-          > **Latest Build:** [`{short_sha}`]({run_url}) · Built **{build_date}** · [View Workflow Run]({run_url})
+          > **Latest Build:** [`{short_sha}`]({run_url}) · Built **{build_date}** · **{signing_badge}** · [View Workflow Run]({run_url})
 
           | Package | Size | Direct Download | Notes |
           | :--- | :--- | :--- | :--- |
-          | **Debug APK** | {debug_mb} | [**Download `neon-velocity-debug.apk`**](https://github.com/{repo}/releases/download/latest/neon-velocity-debug.apk) | Debug-signed — install directly on Android 8.0+ |
-          | **Release APK** | {release_mb} | [**Download `neon-velocity-release-unsigned.apk`**](https://github.com/{repo}/releases/download/latest/neon-velocity-release-unsigned.apk) | Unsigned release APK |
-          | **Release Bundle** | {aab_mb} | [**Download `neon-velocity-release.aab`**](https://github.com/{repo}/releases/download/latest/neon-velocity-release.aab) | Unsigned Android App Bundle |
+          | **Release APK** | {release_mb} | [**Download `neon-velocity-release.apk`**](https://github.com/{repo}/releases/download/latest/neon-velocity-release.apk) | {signing_badge} — install directly on Android 8.0+ |
+          | **Release Bundle** | {aab_mb} | [**Download `neon-velocity-release.aab`**](https://github.com/{repo}/releases/download/latest/neon-velocity-release.aab) | {signing_badge} Android App Bundle |
+          | **Debug APK** | {debug_mb} | [**Download `neon-velocity-debug.apk`**](https://github.com/{repo}/releases/download/latest/neon-velocity-debug.apk) | Debuggable build for local testing |
           <!-- APK_DOWNLOADS_END -->""")
 
           pattern = re.compile(r"<!-- APK_DOWNLOADS_START -->.*?<!-- APK_DOWNLOADS_END -->", re.S)
@@ -218,7 +271,7 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           if ! git diff --quiet README.md; then
             git add README.md
-            git commit -m "chore: update README with latest APK links (${SHORT_SHA}) [skip ci]"
+            git commit -m "chore: update README with latest signed APK links (${SHORT_SHA}) [skip ci]"
             git pull --rebase origin "${GITHUB_REF_NAME}" || true
             git push origin "HEAD:${GITHUB_REF_NAME}" || echo "Skipping README push (branch may be protected)"
           fi
