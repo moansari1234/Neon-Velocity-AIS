@@ -4,8 +4,8 @@
 
 **Android C++20 Synthwave Rhythm Racer**
 
-[![Build Android APK](https://github.com/moansari1234/neon-velocity/actions/workflows/build-apk.yml/badge.svg)](https://github.com/moansari1234/neon-velocity/actions/workflows/build-apk.yml)
-[![Latest APK](https://img.shields.io/badge/Download-Latest_APK-00F0FF?logo=android&logoColor=white)](https://github.com/moansari1234/neon-velocity/releases/latest)
+[![Build Android APK](https://github.com/moansari1234/Neon-Velocity-AIS/actions/workflows/build-apk.yml/badge.svg)](https://github.com/moansari1234/Neon-Velocity-AIS/actions/workflows/build-apk.yml)
+[![Latest APK](https://img.shields.io/badge/Download-Latest_APK-00F0FF?logo=android&logoColor=white)](https://github.com/moansari1234/Neon-Velocity-AIS/releases/latest)
 ![Platform](https://img.shields.io/badge/Android-8.0%2B_(API_26--35)-3DDC84?logo=android&logoColor=white)
 ![C++20](https://img.shields.io/badge/C%2B%2B-20-00599C?logo=cplusplus&logoColor=white)
 ![OpenGL ES 3.0](https://img.shields.io/badge/OpenGL_ES-3.0-5586A4?logo=opengl&logoColor=white)
@@ -23,13 +23,13 @@
 <!-- APK_DOWNLOADS_START -->
 ## Downloads (Latest APK)
 
-> **Latest Build:** Automatically built & signed on every push to the default branch and published to [**Releases (`latest`)**](https://github.com/moansari1234/neon-velocity/releases/tag/latest) and [**GitHub Actions**](https://github.com/moansari1234/neon-velocity/actions/workflows/build-apk.yml).
+> **Latest Build:** [`d96d611`](https://github.com/moansari1234/Neon-Velocity-AIS/actions/runs/50140922671) · Built **2026-12-17 19:45 UTC** · **Signed (Fallback Key)** · [View Workflow Run](https://github.com/moansari1234/Neon-Velocity-AIS/actions/runs/50140922671)
 
-| Package | Direct Download | Notes |
-| :--- | :--- | :--- |
-| **Release APK** | [**Download `neon-velocity-release.apk`**](https://github.com/moansari1234/neon-velocity/releases/download/latest/neon-velocity-release.apk) | Signed release build — install directly on Android 8.0+ |
-| **Release Bundle** | [**Download `neon-velocity-release.aab`**](https://github.com/moansari1234/neon-velocity/releases/download/latest/neon-velocity-release.aab) | Signed Android App Bundle |
-| **Debug APK** | [**Download `neon-velocity-debug.apk`**](https://github.com/moansari1234/neon-velocity/releases/download/latest/neon-velocity-debug.apk) | Debuggable build for local testing |
+| Package | Size | Direct Download | Notes |
+| :--- | :--- | :--- | :--- |
+| **Release APK** | 11.8 MB | [**Download `neon-velocity-release.apk`**](https://github.com/moansari1234/Neon-Velocity-AIS/releases/download/latest/neon-velocity-release.apk) | Signed (Fallback Key) — install directly on Android 8.0+ |
+| **Release Bundle** | 10.8 MB | [**Download `neon-velocity-release.aab`**](https://github.com/moansari1234/Neon-Velocity-AIS/releases/download/latest/neon-velocity-release.aab) | Signed (Fallback Key) Android App Bundle |
+| **Debug APK** | 17.0 MB | [**Download `neon-velocity-debug.apk`**](https://github.com/moansari1234/Neon-Velocity-AIS/releases/download/latest/neon-velocity-debug.apk) | Debuggable build for local testing |
 <!-- APK_DOWNLOADS_END -->
 
 ---
