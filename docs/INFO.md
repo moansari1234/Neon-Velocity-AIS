@@ -67,16 +67,19 @@ Neon Velocity keeps >=90% of game logic, rendering, audio DSP, UI, and persisten
 
 ```text
 .
-├── .github/workflows/build-apk.yml   # CI: desktop Catch2 tests + Android Debug/Release APKs
+├── .github/workflows/build-apk.yml   # CI: Catch2 tests, APK/AAB builds, GitHub Releases & README links
 ├── docs/INFO.md                      # Technical & build reference (this document)
 ├── HANDOFF.md                        # Full specification & QA invariants
 ├── build.gradle.kts / settings.gradle.kts
+├── debug.keystore.base64             # Base64-encoded debug keystore restored in CI
 └── app/
     ├── build.gradle.kts
     └── src/
         ├── main/
         │   ├── AndroidManifest.xml
-        │   ├── assets/shaders/       # GLSL ES 3.00 vertex & fragment shaders
+        │   ├── assets/
+        │   │   ├── fonts/            # Bundled Orbitron & Rajdhani TTF fonts
+        │   │   └── shaders/          # GLSL ES 3.00 vertex & fragment shaders
         │   ├── cpp/
         │   │   ├── audio/            # Oboe engine, decoders, synth generator, KissFFT, beat analyzers
         │   │   ├── core/             # Fixed-step 120 Hz Engine, InputManager, Time, SPSC ring buffer
@@ -85,7 +88,7 @@ Neon Velocity keeps >=90% of game logic, rendering, audio DSP, UI, and persisten
         │   │   ├── progression/      # ProgressionSystem & atomic SaveManager
         │   │   ├── render/           # Renderer, PostProcess, ParticleSystem, Camera, procedural meshes
         │   │   ├── third_party/      # dr_mp3.h, dr_wav.h, stb_vorbis.c
-        │   │   └── ui/               # ImGui UIManager & 9 screens
+        │   │   └── ui/               # ImGui UIManager, vector icons, frosted glass chrome & 9 screens
         │   └── java/com/neonvelocity/game/
         │       ├── MainActivity.kt
         │       ├── LocalAudioPicker.kt
@@ -99,25 +102,26 @@ Neon Velocity keeps >=90% of game logic, rendering, audio DSP, UI, and persisten
 
 ## Building & Testing
 
-### Android APKs
+### Android APKs & AAB
 
 Install **Android SDK 35**, **NDK `27.3.13750724`**, **CMake `3.31.6`**, and **JDK 17** (CMake downloads GLM, nlohmann/json, KissFFT, and Dear ImGui on first configure):
 
 ```bash
 # Linux / macOS
 ./gradlew assembleDebug
-./gradlew assembleRelease   # unsigned release APK
+./gradlew assembleRelease bundleRelease   # unsigned release APK & AAB
 ```
 
 ```powershell
 # Windows (PowerShell)
 .\gradlew.bat assembleDebug
-.\gradlew.bat assembleRelease
+.\gradlew.bat assembleRelease bundleRelease
 ```
 
-APK outputs:
-- Debug: `app/build/outputs/apk/debug/app-debug.apk`
-- Release (unsigned): `app/build/outputs/apk/release/app-release-unsigned.apk`
+Build outputs:
+- Debug APK: `app/build/outputs/apk/debug/app-debug.apk`
+- Release APK (unsigned): `app/build/outputs/apk/release/app-release-unsigned.apk`
+- Release AAB (unsigned): `app/build/outputs/bundle/release/app-release.aab`
 
 Install the debug APK via USB:
 ```bash
@@ -138,7 +142,7 @@ ctest --test-dir build_test --output-on-failure
 
 ## CI / Automated APK Builds
 
-Every `push` (and manual `workflow_dispatch`) triggers [`.github/workflows/build-apk.yml`](../.github/workflows/build-apk.yml):
+Every `push`, `pull_request`, and manual `workflow_dispatch` triggers [`.github/workflows/build-apk.yml`](../.github/workflows/build-apk.yml):
 
 1. **`desktop-tests`**: Builds and runs the C++20 Catch2 suite on `ubuntu-latest`.
-2. **`build-apk`**: Installs SDK 35, NDK `27.3.13750724`, and CMake `3.31.6`, runs `./gradlew assembleDebug assembleRelease`, and uploads `neon-velocity-debug-apk` and `neon-velocity-release-unsigned-apk` as workflow artifacts.
+2. **`build-apk`**: Installs SDK 35, NDK `27.3.13750724`, and CMake `3.31.6` via the pre-installed `sdkmanager`, restores `debug.keystore` from `debug.keystore.base64`, runs `./gradlew assembleDebug assembleRelease bundleRelease`, uploads `neon-velocity-debug-apk`, `neon-velocity-release-apk`, and `neon-velocity-release-aab` as artifacts, publishes the `latest` release (plus versioned `v*` tag releases), and updates the `README.md` download table with live build links and file sizes.

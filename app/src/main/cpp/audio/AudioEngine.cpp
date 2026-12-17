@@ -118,9 +118,30 @@ struct AudioEngine::OboeBackend final : public oboe::AudioStreamDataCallback,
     void suspend() noexcept {
         std::lock_guard<std::mutex> lock(streamMutex_);
         owner_.streamRunning_.store(false, std::memory_order_release);
-        if (stream) {
-            stream->requestPause();
-            stream->requestFlush();
+        if (!stream) {
+            return;
+        }
+        oboe::StreamState state = stream->getState();
+        if (state == oboe::StreamState::Started || state == oboe::StreamState::Starting) {
+            const oboe::Result pauseRes = stream->pause(200 * oboe::kNanosPerMillisecond);
+            if (pauseRes != oboe::Result::OK) {
+                __android_log_print(ANDROID_LOG_WARN, "NeonAudioEngine",
+                                    "Oboe pause failed (%s), closing stream for clean suspend",
+                                    oboe::convertToText(pauseRes));
+                closeStreamLocked();
+                if (!owner_.shuttingDown_.load(std::memory_order_acquire)) {
+                    owner_.streamNeedsRestart_.store(true, std::memory_order_release);
+                }
+                return;
+            }
+            state = stream->getState();
+        } else if (state == oboe::StreamState::Pausing) {
+            oboe::StreamState nextState = state;
+            stream->waitForStateChange(state, &nextState, 200 * oboe::kNanosPerMillisecond);
+            state = nextState;
+        }
+        if (state == oboe::StreamState::Paused) {
+            stream->flush(100 * oboe::kNanosPerMillisecond);
         }
     }
 
@@ -135,12 +156,34 @@ struct AudioEngine::OboeBackend final : public oboe::AudioStreamDataCallback,
             }
             return true;
         }
-        const oboe::StreamState state = stream->getState();
+
+        oboe::StreamState state = stream->getState();
+        if (state == oboe::StreamState::Started || state == oboe::StreamState::Starting) {
+            owner_.streamRunning_.store(true, std::memory_order_release);
+            owner_.streamNeedsRestart_.store(false, std::memory_order_release);
+            return true;
+        }
+
+        if (state == oboe::StreamState::Pausing ||
+            state == oboe::StreamState::Flushing ||
+            state == oboe::StreamState::Stopping) {
+            oboe::StreamState nextState = state;
+            stream->waitForStateChange(state, &nextState, 200 * oboe::kNanosPerMillisecond);
+            state = nextState;
+        }
+
+        if (state == oboe::StreamState::Started || state == oboe::StreamState::Starting) {
+            owner_.streamRunning_.store(true, std::memory_order_release);
+            owner_.streamNeedsRestart_.store(false, std::memory_order_release);
+            return true;
+        }
+
         if (state == oboe::StreamState::Disconnected ||
             state == oboe::StreamState::Closed ||
             state == oboe::StreamState::Closing ||
             state == oboe::StreamState::Stopping ||
-            state == oboe::StreamState::Uninitialized) {
+            state == oboe::StreamState::Uninitialized ||
+            state == oboe::StreamState::Unknown) {
             if (!openAndStartLocked()) {
                 if (!owner_.shuttingDown_.load(std::memory_order_acquire)) {
                     owner_.streamNeedsRestart_.store(true, std::memory_order_release);
@@ -149,6 +192,7 @@ struct AudioEngine::OboeBackend final : public oboe::AudioStreamDataCallback,
             }
             return true;
         }
+
         const oboe::Result res = stream->requestStart();
         if (res != oboe::Result::OK) {
             if (!openAndStartLocked()) {
@@ -172,6 +216,9 @@ struct AudioEngine::OboeBackend final : public oboe::AudioStreamDataCallback,
     oboe::DataCallbackResult onAudioReady(oboe::AudioStream* /*oboeStream*/,
                                           void* audioData,
                                           int32_t numFrames) override {
+        if (!audioData || numFrames <= 0) {
+            return oboe::DataCallbackResult::Continue;
+        }
         auto* out = static_cast<float*>(audioData);
         owner_.renderMixFrames(out, numFrames);
         return oboe::DataCallbackResult::Continue;
@@ -218,8 +265,13 @@ private:
 
         // Keep callback bursts responsive (2x framesPerBurst avoids glitching)
         const int32_t framesPerBurst = stream->getFramesPerBurst();
+        const int32_t capacity = stream->getBufferCapacityInFrames();
         if (framesPerBurst > 0) {
-            stream->setBufferSizeInFrames(framesPerBurst * 2);
+            int32_t targetBuffer = framesPerBurst * 2;
+            if (capacity > 0) {
+                targetBuffer = std::min(targetBuffer, capacity);
+            }
+            stream->setBufferSizeInFrames(targetBuffer);
         }
 
         const auto latencyRes = stream->calculateLatencyMillis();
@@ -257,7 +309,14 @@ private:
     void closeStreamLocked() noexcept {
         owner_.streamRunning_.store(false, std::memory_order_release);
         if (stream) {
-            stream->requestStop();
+            const oboe::StreamState state = stream->getState();
+            if (state != oboe::StreamState::Stopped &&
+                state != oboe::StreamState::Closed &&
+                state != oboe::StreamState::Closing &&
+                state != oboe::StreamState::Uninitialized &&
+                state != oboe::StreamState::Disconnected) {
+                stream->stop(200 * oboe::kNanosPerMillisecond);
+            }
             stream->close();
             stream.reset();
         }

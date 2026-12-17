@@ -89,11 +89,21 @@ jobs:
       - name: Build Debug APK, Release APK, and Release AAB
         run: ./gradlew assembleDebug assembleRelease bundleRelease --no-daemon --stacktrace
 
+      - name: Stage cleanly named APK and AAB outputs
+        shell: bash
+        run: |
+          STAGE="${{ runner.temp }}/release-assets"
+          mkdir -p "$STAGE"
+          cp app/build/outputs/apk/debug/*.apk "$STAGE/neon-velocity-debug.apk"
+          cp app/build/outputs/apk/release/*.apk "$STAGE/neon-velocity-release-unsigned.apk"
+          cp app/build/outputs/bundle/release/*.aab "$STAGE/neon-velocity-release.aab"
+          ls -lh "$STAGE"
+
       - name: Upload Debug APK
         uses: actions/upload-artifact@v4
         with:
           name: neon-velocity-debug-apk
-          path: app/build/outputs/apk/debug/*.apk
+          path: ${{ runner.temp }}/release-assets/neon-velocity-debug.apk
           retention-days: 30
           if-no-files-found: error
 
@@ -101,7 +111,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: neon-velocity-release-apk
-          path: app/build/outputs/apk/release/*.apk
+          path: ${{ runner.temp }}/release-assets/neon-velocity-release-unsigned.apk
           retention-days: 30
           if-no-files-found: error
 
@@ -109,16 +119,106 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: neon-velocity-release-aab
-          path: app/build/outputs/bundle/release/*.aab
+          path: ${{ runner.temp }}/release-assets/neon-velocity-release.aab
           retention-days: 30
           if-no-files-found: error
 
-      - name: Create GitHub Release on version tag
+      - name: Publish Latest Build GitHub Release
+        if: github.event_name == 'push' && github.ref_type == 'branch' && github.ref_name == github.event.repository.default_branch
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest
+          name: Latest Build
+          make_latest: true
+          generate_release_notes: false
+          body: |
+            Automated build from commit `${{ github.sha }}` on `${{ github.ref_name }}`.
+
+            - **`neon-velocity-debug.apk`** — Signed with debug key; ready to sideload directly on Android 8.0+ devices.
+            - **`neon-velocity-release-unsigned.apk`** — Release build (unsigned).
+            - **`neon-velocity-release.aab`** — Android App Bundle (unsigned).
+          files: |
+            ${{ runner.temp }}/release-assets/neon-velocity-debug.apk
+            ${{ runner.temp }}/release-assets/neon-velocity-release-unsigned.apk
+            ${{ runner.temp }}/release-assets/neon-velocity-release.aab
+
+      - name: Publish Versioned GitHub Release on tag
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
           generate_release_notes: true
           files: |
-            app/build/outputs/apk/debug/*.apk
-            app/build/outputs/apk/release/*.apk
-            app/build/outputs/bundle/release/*.aab
+            ${{ runner.temp }}/release-assets/neon-velocity-debug.apk
+            ${{ runner.temp }}/release-assets/neon-velocity-release-unsigned.apk
+            ${{ runner.temp }}/release-assets/neon-velocity-release.aab
+
+      - name: Update README with latest APK links
+        if: github.event_name == 'push' && github.ref_type == 'branch' && github.ref_name == github.event.repository.default_branch
+        shell: bash
+        run: |
+          STAGE="${{ runner.temp }}/release-assets"
+          REPO="${{ github.repository }}"
+          SHORT_SHA="${GITHUB_SHA::7}"
+          BUILD_DATE="$(date -u '+%Y-%m-%d %H:%M UTC')"
+          RUN_URL="${{ github.server_url }}/${REPO}/actions/runs/${{ github.run_id }}"
+          DEBUG_MB="$(awk -v s="$(wc -c < "$STAGE/neon-velocity-debug.apk")" 'BEGIN { printf "%.1f MB", s/1048576 }')"
+          RELEASE_MB="$(awk -v s="$(wc -c < "$STAGE/neon-velocity-release-unsigned.apk")" 'BEGIN { printf "%.1f MB", s/1048576 }')"
+          AAB_MB="$(awk -v s="$(wc -c < "$STAGE/neon-velocity-release.aab")" 'BEGIN { printf "%.1f MB", s/1048576 }')"
+
+          export REPO SHORT_SHA BUILD_DATE RUN_URL DEBUG_MB RELEASE_MB AAB_MB
+          python3 - <<'PY'
+          import os, re, pathlib, textwrap
+
+          readme_path = pathlib.Path("README.md")
+          text = readme_path.read_text(encoding="utf-8")
+
+          repo = os.environ["REPO"]
+          short_sha = os.environ["SHORT_SHA"]
+          build_date = os.environ["BUILD_DATE"]
+          run_url = os.environ["RUN_URL"]
+          debug_mb = os.environ["DEBUG_MB"]
+          release_mb = os.environ["RELEASE_MB"]
+          aab_mb = os.environ["AAB_MB"]
+
+          # Keep workflow & release links pointing to the active repository
+          text = re.sub(
+              r"https://github\.com/[^/]+/[^/]+/actions/workflows/build-apk\.yml",
+              f"https://github.com/{repo}/actions/workflows/build-apk.yml",
+              text,
+          )
+          text = re.sub(
+              r"https://github\.com/[^/]+/[^/]+/releases",
+              f"https://github.com/{repo}/releases",
+              text,
+          )
+
+          block = textwrap.dedent(f"""\
+          <!-- APK_DOWNLOADS_START -->
+          ## Downloads (Latest APK)
+
+          > **Latest Build:** [`{short_sha}`]({run_url}) · Built **{build_date}** · [View Workflow Run]({run_url})
+
+          | Package | Size | Direct Download | Notes |
+          | :--- | :--- | :--- | :--- |
+          | **Debug APK** | {debug_mb} | [**Download `neon-velocity-debug.apk`**](https://github.com/{repo}/releases/download/latest/neon-velocity-debug.apk) | Debug-signed — install directly on Android 8.0+ |
+          | **Release APK** | {release_mb} | [**Download `neon-velocity-release-unsigned.apk`**](https://github.com/{repo}/releases/download/latest/neon-velocity-release-unsigned.apk) | Unsigned release APK |
+          | **Release Bundle** | {aab_mb} | [**Download `neon-velocity-release.aab`**](https://github.com/{repo}/releases/download/latest/neon-velocity-release.aab) | Unsigned Android App Bundle |
+          <!-- APK_DOWNLOADS_END -->""")
+
+          pattern = re.compile(r"<!-- APK_DOWNLOADS_START -->.*?<!-- APK_DOWNLOADS_END -->", re.S)
+          if pattern.search(text):
+              text = pattern.sub(block, text, count=1)
+          else:
+              text = text.rstrip() + "\n\n" + block + "\n"
+
+          readme_path.write_text(text, encoding="utf-8")
+          PY
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if ! git diff --quiet README.md; then
+            git add README.md
+            git commit -m "chore: update README with latest APK links (${SHORT_SHA}) [skip ci]"
+            git pull --rebase origin "${GITHUB_REF_NAME}" || true
+            git push origin "HEAD:${GITHUB_REF_NAME}" || echo "Skipping README push (branch may be protected)"
+          fi
